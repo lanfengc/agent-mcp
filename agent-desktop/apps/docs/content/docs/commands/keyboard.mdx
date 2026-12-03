@@ -1,0 +1,101 @@
+---
+title: Keyboard commands
+navTitle: Keyboard
+description: Reference for press, background Unicode text, key-down, and key-up on Windows.
+---
+
+`press` delivers key combos and background Unicode text to a named window. `key-down` and `key-up` validate their arguments and then refuse. For a field with an accessibility ref, use [`set-value`](/desktop/commands/interaction#set-value).
+
+## press
+
+Sends a key combo to the focused app, a bare named key to a window, or Unicode text to a window's keyboard receiver.
+
+```bash
+agent-desktop press COMBO [--app NAME] [--window-id ID] [--background] [--receiver-hwnd HWND] [--force]
+agent-desktop press --text TEXT --window-id ID [--receiver-hwnd HWND]
+agent-desktop press ctrl+shift+z --app notepad.exe
+agent-desktop press return --window-id w-123
+agent-desktop press --text "A中😀" --window-id w-123 --receiver-hwnd w-456
+```
+
+<table>
+  <thead>
+    <tr><th>Flag or argument</th><th>Default</th><th>Meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>COMBO</code></td><td>required unless <code>--text</code> is set</td><td>Keys joined with <code>+</code>. The last part is the key; the parts before it are modifiers.</td></tr>
+    <tr><td><code>--app NAME</code></td><td>focused window</td><td>Send the keys to this application. With <code>--headed</code>, its window is focused first. Several instances with the same name return <code>AMBIGUOUS_TARGET</code>.</td></tr>
+    <tr><td><code>--window-id ID</code></td><td>none</td><td>Target this window from <code>list-windows</code>. In headless mode, bare named keys use background delivery.</td></tr>
+    <tr><td><code>--text TEXT</code></td><td>none</td><td>Post 1 to 10,000 UTF-16 units to the named window's keyboard receiver. Requires <code>--window-id</code>.</td></tr>
+    <tr><td><code>--receiver-hwnd HWND</code></td><td>window's identified focus control</td><td>Use a child HWND returned as <code>target_hwnd</code> by a fresh background click when no focus control can be identified. The HWND must still be inside the named window.</td></tr>
+    <tr><td><code>--background</code></td><td>automatic for bare named keys and text with <code>--window-id</code></td><td>Explicitly request window-message delivery. Modifier chords and character keys are refused. Cannot be combined with <code>--headed</code>.</td></tr>
+    <tr><td><code>--force</code></td><td>off</td><td>Send a combo the platform blocks as dangerous, such as a quit or lock shortcut.</td></tr>
+  </tbody>
+</table>
+
+The combo is lowercased and stripped of spaces, so `Ctrl + A` is `ctrl+a`. Modifiers are `meta` (aliases `cmd`, `command`, `super`, `win`: the Windows key), `ctrl` (`control`), `alt` (`option`), and `shift`. A bare uppercase letter adds Shift. Key names that work on Windows are `return`, `escape`, `tab`, `space`, `delete`, `up`, `down`, `left`, `right`, and `f1` to `f12`. Copy is `ctrl+c`.
+
+The background route supports bare `return`, `escape`, `tab`, `space`, `backspace`, `forwarddelete`, arrows, `home`, `end`, `pageup`, `pagedown`, and `f1` to `f12`. It posts `WM_KEYDOWN` and `WM_KEYUP` to the named window or its focused child. `--text` posts `WM_CHAR` UTF-16 units to an identified receiver. It returns `ACTION_NOT_SUPPORTED` before delivery when no receiver can be identified and none was provided. The tool does not activate the target window or use the physical keyboard. In MCP, `desktop_press` accepts `combo` or `text`, plus `window_id` and optional `receiver_hwnd`.
+
+Modifier chords and character keys keep their focused-key route unless `--background` is explicit, in which case unsupported combinations are refused. An unscoped press, with neither `--app` nor `--window-id`, needs `--headed`, because it sends keys to whichever window has focus. The result is `delivered_unverified`, because a posted message or physical key dispatch does not prove the app changed:
+
+```json
+{
+  "version": "2.7",
+  "ok": true,
+  "command": "press",
+  "data": {
+    "action": "press",
+    "disposition": { "delivery": "delivered_unverified", "retry": "unsafe" },
+    "steps": [{ "label": "SendInput.press_key", "mechanism": "physical_synthetic", "outcome": "succeeded", "verified": false }]
+  }
+}
+```
+
+The example shows the focused-key route's `SendInput.press_key` step. Background results carry `details.method` and `details.target_hwnd`. With [post-action wait flags](/desktop/configuration#post-action-wait-flags), the press report moves under `data.after_action`. Read the app's new state before reporting an effect or retrying, especially if a text call could have posted only part of the string.
+
+Errors specific to `press`:
+
+- `INVALID_ARGS`: a malformed combo, unsupported background key, empty text, text over 10,000 UTF-16 units, or text containing NUL. Nothing is sent.
+- `ACTION_NOT_SUPPORTED`: background text has no identified focus control or explicit receiver. Nothing is sent.
+- `STALE_REF`: `--receiver-hwnd` no longer names a window inside `--window-id`. Nothing is sent.
+- `POLICY_DENIED`: the platform blocks the combo. The disposition is `not_delivered`. Pass `--force` only when you mean it.
+- `POLICY_DENIED`: an unscoped press without `--headed`. Nothing is sent. Add `--app` or `--window-id`, or pass `--headed`.
+- `ACTION_FAILED` for a focused-key press to an app whose window is not active. Nothing is sent. Name a window for a supported background key, or pass `--headed` if focus changes are permitted.
+- `TIMEOUT` with `details.kind: "wait_timeout"`: a `--wait-for` selector never matched. The keys were already delivered, so do not repeat the press blindly.
+
+Platform limits: key names, blocked combos, and scoped-press rules are on [Windows](/desktop/platforms/windows#keys).
+
+## key-down
+
+Reserved name for holding a key down. It never sends input.
+
+```bash
+agent-desktop key-down COMBO [--force]
+```
+
+A held key needs a process that can guarantee its release, and every agent-desktop command is a short-lived process. So on Windows, headless or headed, the command parses the combo (`INVALID_ARGS` if bad), applies the blocked-combo check (`POLICY_DENIED` unless `--force`), and then refuses:
+
+```json
+{
+  "version": "2.7",
+  "ok": false,
+  "command": "key-down",
+  "error": {
+    "code": "ACTION_NOT_SUPPORTED",
+    "message": "key-down is unavailable in stateless mode",
+    "suggestion": "Use the atomic press command; held input requires a daemon-owned transaction that can guarantee release",
+    "disposition": { "delivery": "not_delivered", "retry": "safe" }
+  }
+}
+```
+
+Nothing was sent, and the command fails the same way every time. Send the whole chord with [`press`](#press), for example `press shift+tab --app notepad.exe`.
+
+## key-up
+
+Reserved name for releasing a held key. It follows the same steps as [`key-down`](#key-down) and ends with `ACTION_NOT_SUPPORTED` (`key-up is unavailable in stateless mode`).
+
+```bash
+agent-desktop key-up COMBO [--force]
+```

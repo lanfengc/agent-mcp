@@ -1,0 +1,258 @@
+---
+title: Mouse commands
+navTitle: Mouse
+description: Reference for mouse commands, including Windows background hover, movement and clicks. Moving the system cursor requires --headed.
+---
+
+On Windows, `hover`, `mouse-move` and `mouse-click` accept `--window-id` to send messages to a background window. Commands that move the system cursor require the global `--headed` flag. A headless request to move the system cursor returns the following error.
+
+```json
+{
+  "code": "POLICY_DENIED",
+  "message": "hover moves the cursor and is disabled in headless mode",
+  "recovery": { "strategy": "request_explicit_policy_then_retry_original", "retryable": true, "requires_fresh_snapshot": false },
+  "disposition": { "delivery": "not_delivered", "retry": "safe" }
+}
+```
+
+Read [Headed mode](/desktop/guides/headed-mode) before you add the flag. Coordinates are absolute screen points written `x,y`; write a negative value with `=` so the shell does not read it as a flag (`--xy=-100,50`). Raw coordinates carry no window identity and never focus an app; a ref target focuses its exact window first. The pointer commands return an [OperationReport](/desktop/json-output#operationreport) with a `pointer` target. The examples below are trimmed.
+
+## hover
+
+With `--headed`, moves the cursor to an element's center or to a point. On Windows, `--window-id` and `--xy` send a move and a hover notification to the child at the point. The system hover time is the default dwell. Verify that the target application opened the expected menu.
+
+```bash
+agent-desktop --headed hover @s8f3k2p9:e5
+agent-desktop --headed hover --xy 640,400
+agent-desktop hover --window-id ID --capture-id TOKEN --xy 120,80
+```
+
+<table>
+  <thead>
+    <tr><th>Flag or argument</th><th>Default</th><th>Meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>REF</code></td><td>none</td><td>Qualified ref. Wins over <code>--xy</code>.</td></tr>
+    <tr><td><code>--xy X,Y</code></td><td>none</td><td>Absolute coordinates. One of <code>REF</code> or <code>--xy</code> is required.</td></tr>
+    <tr><td><code>--duration MS</code></td><td>System hover time with a window id</td><td>Background dwell up to 5000 ms. For a headed hover, use a separate wait.</td></tr>
+    <tr><td><code>--window-id ID</code></td><td>none</td><td>Windows target for background hover. Use screen pixels by default, image pixels with <code>--capture-id</code>, or client-area pixels with <code>--client</code>.</td></tr>
+    <tr><td><code>--timeout-ms MS</code></td><td><code>5000</code></td><td>Budget for the ref to resolve and become actionable.</td></tr>
+  </tbody>
+</table>
+
+```json
+{
+  "version": "2.7",
+  "ok": true,
+  "command": "hover",
+  "data": {
+    "action": "mouse-move",
+    "details": { "delivered_events": 1 },
+    "disposition": { "delivery": "delivered_unverified", "retry": "unsafe" },
+    "steps": [{ "label": "pointer_move", "mechanism": "physical_synthetic", "outcome": "succeeded" }],
+    "target": { "kind": "pointer", "point": { "x": 640.0, "y": 400.0 } },
+    "x": 640.0,
+    "y": 400.0
+  }
+}
+```
+
+For a ref, the cursor goes to the center of the live bounds after visibility, stability, and hit-test checks. Errors: `INVALID_ARGS` for a missing target or bad coordinates; `ACTION_FAILED` when another element covers the target; the ref errors `STALE_REF`, `AMBIGUOUS_TARGET`, and `SNAPSHOT_NOT_FOUND`.
+
+## hover-click
+
+Open a hover menu in a background window and select an entry with native Windows mouse messages and window screenshot matching. Supply three root-client pixel positions. `--anchor` is the menu trigger, `--item` is the center of the entry and `--away` is a blank point outside the menu. Crop a small PNG centered on the entry in a screenshot of the open menu.
+
+```powershell
+$template = [Convert]::ToBase64String([IO.File]::ReadAllBytes('menu-item.png'))
+agent-desktop hover-click --window-id $windowId --anchor 40,50 --item 140,50 --away 240,100 --template-png $template
+```
+
+The virtual pointer keeps the menu open until the window image at the item matches the template. The command sends a button press and release to the target window, then moves the virtual pointer away. Use a fresh snapshot to verify the destination and menu dismissal. MCP exposes this command as `desktop_hover_click`.
+
+## menu-select
+
+Open a background menu by sending Windows mouse messages to its anchor, then select one visible accessible link by its exact name at the specified item point. All three points use root-window client pixels. The away point must be a blank area outside the menu.
+
+```powershell
+agent-desktop menu-select --window-id $windowId --anchor 40,50 --item 140,50 --away 240,100 --link-name "Menu item"
+```
+
+The command requires a single visible link with the exact accessible name at `--item`, performs its supported accessibility action, and moves the virtual pointer away. It does not take foreground focus or move the physical cursor. The default deadline is 15000 ms; `--timeout-ms` accepts 1 through 30000. The result does not prove page navigation. Take a fresh snapshot before retrying an uncertain action. MCP exposes `desktop_menu_select`; batch uses `{"command":"menu-select","args":{"window_id":"w-123","anchor":"40,50","item":"140,50","away":"240,100","link_name":"Menu item"}}`.
+
+## drag
+
+Presses at one point, moves to another, and releases.
+
+```bash
+agent-desktop --headed drag --from @s8f3k2p9:e1 --to @s8f3k2p9:e5
+agent-desktop --headed drag --from-xy 100,200 --to-xy 400,500 --drop-delay 800
+agent-desktop drag --window-id $windowId --capture-id $captureId --from-xy 90,120 --to-xy 240,120
+```
+
+<table>
+  <thead>
+    <tr><th>Flag</th><th>Default</th><th>Meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>--from REF</code>, <code>--from-xy X,Y</code></td><td>required, one of</td><td>Source element or point.</td></tr>
+    <tr><td><code>--to REF</code>, <code>--to-xy X,Y</code></td><td>required, one of</td><td>Destination element or point. The two kinds can be mixed.</td></tr>
+    <tr><td><code>--window-id ID</code></td><td>none</td><td>Send the gesture to one background window. Both coordinate endpoints must resolve to the same input window.</td></tr>
+    <tr><td><code>--capture-id ID</code>, <code>--client</code></td><td>screen pixels</td><td>Use pixels from one window screenshot or from the root window's client area for both endpoints.</td></tr>
+    <tr><td><code>--duration MS</code></td><td>platform default</td><td>Length of the movement, at most 60000.</td></tr>
+    <tr><td><code>--drop-delay MS</code></td><td><code>500</code></td><td>Hold over the destination before releasing, so the drop target activates. At most 10000.</td></tr>
+    <tr><td><code>--timeout-ms MS</code></td><td><code>5000</code></td><td>Budget for the whole gesture. <code>--duration</code> plus <code>--drop-delay</code> must be below it.</td></tr>
+    <tr><td><code>--wait-for-scope to|from</code></td><td><code>to</code></td><td>Which endpoint's window a post-action <code>--wait-for</code> polls.</td></tr>
+  </tbody>
+</table>
+
+The destination app is never focused first, because raising it could cover the source. The report describes the gesture (`target.kind: "drag"` with `from` and `to`), not its outcome, so verify the moved item with a fresh snapshot. Native cross-app drag and drop can ignore synthetic events. Errors: `INVALID_ARGS` for a missing endpoint or timing that does not fit `--timeout-ms`, `TIMEOUT` when preparation used up the budget, and the errors listed under [`hover`](#hover).
+
+## mouse-move
+
+With a window id, posts a mouse move to the child at the point. Use this to open hover menus in a background window. Read the window again to locate the menu item. A capture id selects image pixels, and `--client` selects client-area pixels. The default coordinates are screen pixels.
+
+```bash
+agent-desktop --headed mouse-move --xy 700,450
+agent-desktop mouse-move --window-id ID --capture-id TOKEN --xy 120,80
+```
+
+The headed form moves the system cursor and returns the same report as `hover`.
+
+## mouse-click
+
+On Windows, specifying `--window-id` selects a background click. Use `--capture-id` for image pixels, `--client` for client-area pixels, or plain `--xy` for screen coordinates. The cursor and focus stay where they are unless you add `--cursor-fallback` or `--restore-minimized`.
+
+```bash
+agent-desktop --headed mouse-click --xy 500,300 [--button left|right|middle] [--count N] [--modifiers NAME]...
+agent-desktop mouse-click --background --window-id ID --xy X,Y [--button left|right|middle] [--count N] [--restore-minimized] [--cursor-fallback] [--semantic]
+agent-desktop mouse-click --background --window-id ID --capture-id CAPTURE_ID --xy PX,PY [--button left|right|middle] [--count N] [--restore-minimized] [--cursor-fallback] [--semantic]
+```
+
+<table>
+  <thead>
+    <tr><th>Flag</th><th>Default</th><th>Meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>--xy X,Y</code></td><td>required</td><td>Screen pixels by default, image pixels with <code>--capture-id</code>, or client-area pixels with <code>--client</code>.</td></tr>
+    <tr><td><code>--button</code></td><td><code>left</code></td><td><code>left</code>, <code>right</code>, or <code>middle</code>.</td></tr>
+    <tr><td><code>--count N</code></td><td><code>1</code></td><td>Clicks, 1 to 100. Use 2 for a double click and 3 for a triple click. With <code>--background</code>, each click is posted on its own, 100 ms apart, and no double-click message is sent.</td></tr>
+    <tr><td><code>--modifiers NAME</code></td><td>none</td><td>A modifier held during the click: <code>shift</code>, <code>meta</code>, <code>ctrl</code>, <code>alt</code>. Repeat the flag for several. Rejected with <code>--background</code>.</td></tr>
+    <tr><td><code>--background</code></td><td>off</td><td>Post the click to <code>--window-id</code> as window messages. Windows only. Needs no <code>--headed</code>. The cursor and focus stay put unless <code>--cursor-fallback</code> or <code>--restore-minimized</code> is added.</td></tr>
+    <tr><td><code>--window-id ID</code></td><td>none</td><td>Target window from <code>list-windows</code>. Specifying it selects background delivery.</td></tr>
+    <tr><td><code>--client</code></td><td>off</td><td>Measure pixels from the top-left of the target window’s client area. Use either client pixels or a screenshot capture id.</td></tr>
+    <tr><td><code>--capture-id ID</code></td><td>none</td><td>A <code>capture_id</code> from <code>screenshot --window-id</code>; makes <code>--xy</code> image pixels. Requires <code>--window-id</code>.</td></tr>
+    <tr><td><code>--restore-minimized</code></td><td>off</td><td>With <code>--background</code>, restore a minimized target for the click, then minimize it again. The window is shown, and can take focus, while it is restored.</td></tr>
+    <tr><td><code>--cursor-fallback</code></td><td>off</td><td>With <code>--background</code>, aim the cursor at the point while messages are posted, then restore it, for frameworks that read the physical cursor.</td></tr>
+    <tr><td><code>--semantic</code></td><td>off</td><td>Try the accessibility action for a left click. When the control offers no action, move to the child window that accepts input at the point, then send the button press and release.</td></tr>
+  </tbody>
+</table>
+
+```json
+{
+  "version": "2.7",
+  "ok": true,
+  "command": "mouse-click",
+  "data": {
+    "action": "mouse-click",
+    "count": 1,
+    "details": { "delivered_events": 3 },
+    "disposition": { "delivery": "delivered_unverified", "retry": "unsafe" },
+    "steps": [{ "label": "pointer_click", "mechanism": "physical_synthetic", "outcome": "succeeded" }],
+    "target": { "kind": "pointer", "point": { "x": 1300.0, "y": 880.0 } },
+    "x": 1300.0,
+    "y": 880.0
+  }
+}
+```
+
+`target.point` is where the click was dispatched; it does not prove which app received it. Before you click at bounds read from a snapshot, check `get --property bounds` and its `live` flag.
+
+With `--background`, the click goes to the window, or to the child control under the point, as `WM_MOUSEMOVE`, a button-down message, and a button-up message. `--count N` repeats that sequence 100 ms apart. No double-click message is posted, so a control that acts only on that message may not react. The disposition is `delivered_unverified`: the messages were accepted, not proven to have changed the app, so verify from fresh state.
+
+`data.space` identifies screen, image or client coordinates. Screen and image input return `screen_x` and `screen_y`. Client input returns `client_x` and `client_y`. Image input also returns `capture_id`, `image_x` and `image_y`. The delivery fields are in `data.details`.
+
+<table>
+  <thead>
+    <tr><th>Field</th><th>Meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>method</code></td><td><code>PostMessage</code>, <code>PostMessage+cursor</code> with explicit cursor fallback, <code>UIA.Invoke</code> for an accessible action, or <code>SendMessageTimeoutW</code> for a synchronous background click.</td></tr>
+    <tr><td><code>background</code></td><td>Always <code>true</code>.</td></tr>
+    <tr><td><code>target_hwnd</code></td><td>The window that received the messages, as a window id: the child control under the point when there is one, otherwise the target window.</td></tr>
+    <tr><td><code>client_x</code>, <code>client_y</code></td><td>The point in the client coordinates of <code>target_hwnd</code>.</td></tr>
+    <tr><td><code>window_was_minimized</code>, <code>restored_for_click</code></td><td>Whether the target was minimized, and whether it was restored for the click.</td></tr>
+    <tr><td><code>cursor_fallback</code>, <code>semantic_requested</code></td><td>Whether those flags were passed.</td></tr>
+  </tbody>
+</table>
+
+`--semantic` searches inside the target window's accessibility tree. It invokes the element under the point or its nearest invokable ancestor once per click. If the control offers no invoke action, the command checks the child window's hit test, sends a move, and sends both button edges to that receiver. An explicit `--cursor-fallback` selects the posted-message fallback with physical cursor movement.
+
+A background click is refused before anything is sent in these cases:
+
+- `STALE_REF` with `details.kind: "stale_capture"` and a `details.reason`: the capture belongs to another window, the window moved or resized since the capture, its process instance changed, or the capture is older than the capture-age limit. The limit is 10 seconds; set `AGENT_DESKTOP_MAX_CAPTURE_AGE_MS` to a larger millisecond value when a vision round-trip is slower.
+- `INVALID_ARGS`: the window is minimized and `--restore-minimized` is absent, the point is outside the client area or outside the captured image, the `capture_id` cannot be decoded, `--semantic` is combined with a right or middle button, or `--modifiers` is present.
+- `WINDOW_NOT_FOUND`: no window has that id.
+- `PERM_DENIED` with `details.win32_error`: the target refused the message, as a window at a higher integrity level does.
+
+Some frameworks ignore posted messages. A classic Win32 button was verified to click while its window was unfocused and the cursor was elsewhere. A WinForms control checks the physical cursor position and async key state, so a posted click and `--cursor-fallback` do nothing; `--semantic` invokes it. Use a ref action when the control has one, and verify every background click.
+
+## mouse-down
+
+Reserved name for pressing and holding a button. It never sends input.
+
+```bash
+agent-desktop --headed mouse-down --xy 500,300 [--button NAME] [--modifiers NAME]...
+```
+
+The first failing check decides the error: a bad argument is `INVALID_ARGS`; headless is `POLICY_DENIED` (`not_delivered`); with `--headed`, the command ends in `ACTION_NOT_SUPPORTED`, `mouse-down is unavailable in stateless mode`, with a disposition of `unknown` and no event sent. Use [`mouse-click`](#mouse-click) or [`drag`](#drag).
+
+## mouse-up
+
+Reserved name for releasing a held button. It fails closed through the same checks as [`mouse-down`](#mouse-down).
+
+```bash
+agent-desktop --headed mouse-up --xy 500,300
+```
+
+## mouse-wheel
+
+Scrolls at coordinates. Use it for canvases and custom surfaces with no accessibility scroll action; for a scroll area with a ref, use [`scroll`](/desktop/commands/scroll#scroll). On Windows, `--window-id` sends wheel messages to the child window at the point without moving the system cursor or taking focus. The default coordinates are screen pixels; `--client` uses root-window client pixels, and `--capture-id` uses pixels from one fresh screenshot.
+
+```bash
+agent-desktop --headed mouse-wheel --x 700 --y 400 --dy -2
+agent-desktop mouse-wheel --window-id w-123 --client --x 120 --y 80 --dy -2
+```
+
+<table>
+  <thead>
+    <tr><th>Flag</th><th>Default</th><th>Meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>--x X</code>, <code>--y Y</code></td><td>required</td><td>Screen coordinates by default; use <code>--client</code> or <code>--capture-id</code> to select another space.</td></tr>
+    <tr><td><code>--window-id ID</code></td><td>none</td><td>Send the wheel to this window in the background.</td></tr>
+    <tr><td><code>--capture-id ID</code>, <code>--client</code></td><td>none</td><td>Use screenshot pixels or root-window client pixels; these options cannot be combined.</td></tr>
+    <tr><td><code>--dy LINES</code></td><td><code>-3</code> when <code>--dx</code> is 0, else 0</td><td>Vertical lines. Positive scrolls up, negative scrolls down.</td></tr>
+    <tr><td><code>--dx LINES</code></td><td><code>0</code></td><td>Horizontal lines. Positive scrolls right.</td></tr>
+    <tr><td><code>--modifiers NAME</code></td><td>none</td><td>Modifiers held during a headed scroll; rejected with <code>--window-id</code>.</td></tr>
+  </tbody>
+</table>
+
+```json
+{
+  "version": "2.7",
+  "ok": true,
+  "command": "mouse-wheel",
+  "data": {
+    "action": "mouse-wheel",
+    "details": { "delivered_events": 5 },
+    "disposition": { "delivery": "delivered_unverified", "retry": "unsafe" },
+    "dx": 0.0,
+    "dy": -2.0,
+    "steps": [{ "label": "pointer_wheel", "mechanism": "physical_synthetic", "outcome": "succeeded" }],
+    "target": { "kind": "pointer", "point": { "x": 700.0, "y": 400.0 } }
+  }
+}
+```
+
+The window-targeted result reports `delivered_unverified`: a completed Windows message is not proof that the content scrolled. Take a new screenshot or snapshot before retrying. See [Windows](/desktop/platforms/windows#what-works-headless).
