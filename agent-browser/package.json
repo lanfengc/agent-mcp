@@ -1,0 +1,54 @@
+{
+  "name": "agent-browser",
+  "version": "0.45.0",
+  "description": "Browser automation CLI for AI agents",
+  "type": "module",
+  "packageManager": "pnpm@11.1.3",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "files": [
+    "bin/agent-browser.js",
+    "scripts",
+    "skill-data",
+    "skills",
+    "cli/src/native/a11y/LICENSE-axe-core.txt",
+    "cli/src/native/a11y/LICENSE-axe-core-THIRD-PARTY.txt"
+  ],
+  "bin": {
+    "agent-browser": "./bin/agent-browser.js"
+  },
+  "scripts": {
+    "version:sync": "node scripts/sync-version.js",
+    "version": "npm run version:sync && git add cli/Cargo.toml",
+    "build:native": "npm run version:sync && cargo build --release --manifest-path cli/Cargo.toml && node scripts/copy-native.js",
+    "build:windows": "npm run build:native",
+    "release": "npm run version:sync && npm run build:windows && npm publish",
+    "postinstall": "node scripts/postinstall.js",
+    "test:launcher": "node --test test/launcher.test.mjs test/install.test.mjs",
+    "build:dashboard": "cd packages/dashboard && pnpm build",
+    "build:source": "pnpm install --frozen-lockfile --filter dashboard && pnpm run build:dashboard && pnpm run build:native"
+  },
+  "keywords": [
+    "browser",
+    "automation",
+    "headless",
+    "chrome",
+    "cdp",
+    "cli",
+    "agent"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vercel-labs/agent-browser.git"
+  },
+  "bugs": {
+    "url": "https://github.com/vercel-labs/agent-browser/issues"
+  },
+  "homepage": "https://agent-browser.dev",
+  "optionalDependencies": {
+    "@agent-browser/cli-win32-x64-msvc": "workspace:*"
+  },
+  "devDependencies": {}
+}
