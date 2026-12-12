@@ -12,10 +12,8 @@ pub enum WindowOp {
 }
 
 impl WindowOp {
-    /// Un-minimizing raises the window and, on every platform, an application
-    /// can activate itself while it comes back, so no policy that keeps the
-    /// user's focus lets it run. This is the one refusal the platform adapters
-    /// share: `POLICY_DENIED`, nothing sent, a suggestion that names `--headed`.
+    /// Ordinary restore may activate the application. Windows also supports
+    /// an explicit restore without activation in background-only mode.
     pub fn require_unminimize_allowed(policy: InteractionPolicy) -> Result<(), AdapterError> {
         policy.require(Effect::FocusSteal, "restore of a minimized window")
     }

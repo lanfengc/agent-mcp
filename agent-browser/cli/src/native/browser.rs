@@ -913,6 +913,22 @@ impl BrowserManager {
     }
 
     pub async fn launch(options: LaunchOptions, engine: Option<&str>) -> Result<Self, String> {
+        Self::launch_for_command(options, engine, None).await
+    }
+
+    pub(crate) async fn launch_for_tab(
+        options: LaunchOptions,
+        engine: Option<&str>,
+        background: bool,
+    ) -> Result<Self, String> {
+        Self::launch_for_command(options, engine, Some(background)).await
+    }
+
+    async fn launch_for_command(
+        options: LaunchOptions,
+        engine: Option<&str>,
+        for_tab: Option<bool>,
+    ) -> Result<Self, String> {
         let engine = engine.unwrap_or("chrome");
 
         match engine {
@@ -975,7 +991,7 @@ impl BrowserManager {
                 (url, BrowserProcess::Obscura(ob))
             }
             _ => {
-                let chrome = tokio::task::spawn_blocking(move || launch_chrome(&options))
+                let chrome = tokio::task::spawn_blocking(move || launch_chrome(&options, for_tab))
                     .await
                     .map_err(|e| format!("Chrome launch task failed: {}", e))??;
                 let url = chrome.ws_url.clone();
@@ -1061,7 +1077,11 @@ impl BrowserManager {
                 .await;
         }
 
-        manager.enable_download_events().await;
+        if manager.uses_native_downloads() {
+            manager.observe_native_downloads().await;
+        } else {
+            manager.enable_download_events().await;
+        }
 
         Ok(manager)
     }
@@ -1183,6 +1203,44 @@ impl BrowserManager {
         Self::connect_cdp(&ws_url).await
     }
 
+    fn startup_tab_url(&self) -> Option<&str> {
+        let BrowserProcess::Chrome(process) = self.browser_process.as_ref()? else {
+            return None;
+        };
+        process.startup_tab_url.as_deref()
+    }
+
+    async fn initial_targets(&self) -> Result<GetTargetsResult, String> {
+        let params = json!({});
+        let query = || {
+            self.client.send_command_typed::<_, GetTargetsResult>(
+                "Target.getTargets",
+                &params,
+                None,
+            )
+        };
+        let Some(expected) = self.startup_tab_url() else {
+            return query().await;
+        };
+        // Restored pages can be reported before Chromium creates the requested
+        // startup document. Never create a fallback tab during this interval.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let targets = query().await?;
+                if targets
+                    .target_infos
+                    .iter()
+                    .any(|target| target.target_type == "page" && target.url == expected)
+                {
+                    return Ok(targets);
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .map_err(|_| "Timed out waiting for the requested Chromium startup tab".to_string())?
+    }
+
     async fn discover_and_attach_targets(&mut self) -> Result<(), String> {
         self.client
             .send_command_typed::<_, Value>(
@@ -1192,10 +1250,7 @@ impl BrowserManager {
             )
             .await?;
 
-        let result: GetTargetsResult = self
-            .client
-            .send_command_typed("Target.getTargets", &json!({}), None)
-            .await?;
+        let result = self.initial_targets().await?;
 
         let owns_chrome = matches!(self.browser_process, Some(BrowserProcess::Chrome(_)));
         let page_targets = initial_page_targets(result.target_infos, owns_chrome);
@@ -2275,6 +2330,48 @@ impl BrowserManager {
         );
     }
 
+    /// Refresh titles from the document. Target events can report a URL or
+    /// hostname before the new document's title reaches the browser process.
+    pub(crate) async fn refresh_tab_titles(&mut self, may_read: impl Fn(&PageInfo) -> bool) {
+        const TITLE_TIMEOUT_MS: u64 = 250;
+        let requests = self.pages.iter().enumerate().filter_map(|(index, page)| {
+            if self.tab_keep_of(&page.target_id) == TabKeep::Frozen || !may_read(page) {
+                return None;
+            }
+            let manager = &*self;
+            Some(async move {
+                // Discarded or otherwise unresponsive pages keep their cached
+                // title. Checking a title never focuses or revives a tab.
+                let response: EvaluateResult = tokio::time::timeout(
+                    Duration::from_millis(TITLE_TIMEOUT_MS),
+                    manager.client.send_command_typed(
+                        "Runtime.evaluate",
+                        &json!({
+                            "expression": "((title) => typeof title === 'string' ? title : null)(document.title)",
+                            "returnByValue": true,
+                            "silent": true,
+                            "throwOnSideEffect": true,
+                            "timeout": TITLE_TIMEOUT_MS,
+                        }),
+                        Some(&page.session_id),
+                    ),
+                )
+                .await
+                .ok()?
+                .ok()?;
+                if response.exception_details.is_some() {
+                    return None;
+                }
+                let title = response.result.value?;
+                Some((index, title.as_str()?.to_string()))
+            })
+        });
+        let refreshed = futures_util::future::join_all(requests).await;
+        for (index, title) in refreshed.into_iter().flatten() {
+            self.pages[index].title = title;
+        }
+    }
+
     pub fn tab_list(&self) -> Vec<Value> {
         self.pages
             .iter()
@@ -2530,6 +2627,16 @@ impl BrowserManager {
         url: Option<&str>,
         label: Option<&str>,
     ) -> Result<Value, String> {
+        self.tab_new_with_options(url, label, false, false).await
+    }
+
+    pub(crate) async fn tab_new_with_options(
+        &mut self,
+        url: Option<&str>,
+        label: Option<&str>,
+        background: bool,
+        launched: bool,
+    ) -> Result<Value, String> {
         if let Some(label) = label {
             if !is_valid_label(label) {
                 return Err(format!(
@@ -2554,6 +2661,24 @@ impl BrowserManager {
         }
 
         let target_url = url.unwrap_or("about:blank");
+        if launched {
+            if let Some(index) = self.find_untouched_startup_tab().await {
+                let session_id = self.pages[index].session_id.clone();
+                self.enable_domains(&session_id).await?;
+                self.active_page_index = index;
+                self.bind_active_target();
+                let nav = self.navigate(target_url, WaitUntil::Load).await?;
+                let page = &mut self.pages[index];
+                page.label = label.map(str::to_string);
+                return Ok(json!({
+                    "tabId": format_tab_id(page.tab_id),
+                    "targetId": page.target_id,
+                    "label": page.label,
+                    "url": nav["url"],
+                    "total": self.pages.len(),
+                }));
+            }
+        }
 
         let result: CreateTargetResult = self
             .client
@@ -2561,6 +2686,7 @@ impl BrowserManager {
                 "Target.createTarget",
                 &CreateTargetParams {
                     url: target_url.to_string(),
+                    background: background.then_some(true),
                     ..Default::default()
                 },
                 None,
@@ -2605,6 +2731,36 @@ impl BrowserManager {
             "url": target_url,
             "total": self.pages.len(),
         }))
+    }
+
+    /// The start page is eligible only in the command that launched it and
+    /// while the live navigation history still contains just its unique URL.
+    async fn find_untouched_startup_tab(&self) -> Option<usize> {
+        let expected = self.startup_tab_url()?;
+        for (index, page) in self.pages.iter().enumerate() {
+            // Target.getTargets may report an empty URL while Chromium loads
+            // the requested startup document. The history supplies the proof.
+            if page.url.is_empty() || page.url == expected {
+                let history = tokio::time::timeout(
+                    Duration::from_secs(1),
+                    self.client.send_command_no_params(
+                        "Page.getNavigationHistory",
+                        Some(&page.session_id),
+                    ),
+                )
+                .await;
+                if let Ok(Ok(history)) = history {
+                    if history["currentIndex"] == 0
+                        && history["entries"].as_array().is_some_and(|entries| {
+                            entries.len() == 1 && entries[0]["url"] == expected
+                        })
+                    {
+                        return Some(index);
+                    }
+                }
+            }
+        }
+        None
     }
 
     pub async fn tab_switch(
@@ -3119,11 +3275,11 @@ impl BrowserManager {
     /// Single decision point for both CDP target drains
     /// (`Target.attachedToTarget` and `Target.targetCreated`). A tracked
     /// target only has its metadata refreshed; a new one is appended and
-    /// activated per pin mode: a pinned session never lets a discovered tab
-    /// steal the active tab or pin binding, a legacy session follows it.
+    /// activated unless the session is pinned or the browser confirms an
+    /// unidentified target is a surface outside its tab strip.
     /// Explicit commands (`tab new`, `window new`, `click --new-tab`) take
     /// their own `add_page` path. Covered by `test_register_discovered_page_*`.
-    pub fn register_discovered_page(
+    pub async fn register_discovered_page(
         &mut self,
         target_id: &str,
         session_id: &str,
@@ -3137,10 +3293,14 @@ impl BrowserManager {
             p.target_type = target_type;
             return false;
         }
+        let check_window = !self.pin_tab
+            && !self.headless
+            && url.is_empty()
+            && self.active_target_id().is_ok()
+            && matches!(self.browser_process, Some(BrowserProcess::Chrome(_)));
+        let has_no_window = check_window && self.discovered_target_has_no_window(target_id).await;
+        let activate = !self.pin_tab && !has_no_window;
         let tab_id = self.assign_tab_id();
-        // Pinned sessions never activate a discovered tab (strict no-steal);
-        // legacy sessions follow it, matching pre-pin behavior.
-        let activate = !self.pin_tab;
         self.add_page_with_activation(
             PageInfo {
                 tab_id,
@@ -3154,6 +3314,20 @@ impl BrowserManager {
             activate,
         );
         true
+    }
+
+    async fn discovered_target_has_no_window(&self, target_id: &str) -> bool {
+        let result = tokio::time::timeout(
+            Duration::from_millis(150),
+            self.client.send_command(
+                "Browser.getWindowForTarget",
+                Some(json!({ "targetId": target_id })),
+                None,
+            ),
+        )
+        .await;
+        matches!(result, Ok(Err(error))
+            if error == "CDP error (Browser.getWindowForTarget): Browser window not found")
     }
 
     pub fn page_count(&self) -> usize {
@@ -3207,6 +3381,57 @@ impl BrowserManager {
                 }
             }
         }
+    }
+
+    pub fn uses_native_downloads(&self) -> bool {
+        matches!(self.browser_process, Some(BrowserProcess::Chrome(_)))
+            && !self.headless
+            && self.download_path.is_none()
+    }
+
+    /// Chromium enables download events on the CDP connection, but replaces the
+    /// download delegate only in the specified context. Even "default" on the
+    /// visible profile breaks Open file and Show in folder. Subscribe through
+    /// an empty, short-lived context and leave the user's profile untouched.
+    /// If contexts are unavailable we still get Page.download* without paths.
+    async fn observe_native_downloads(&self) {
+        let Ok(context) = self
+            .client
+            .send_command(
+                "Target.createBrowserContext",
+                Some(json!({ "disposeOnDetach": true })),
+                None,
+            )
+            .await
+        else {
+            return;
+        };
+        let Some(id) = context["browserContextId"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+        else {
+            return;
+        };
+        let _ = self
+            .client
+            .send_command(
+                "Browser.setDownloadBehavior",
+                Some(json!({
+                    "browserContextId": id,
+                    "behavior": "default",
+                    "eventsEnabled": true,
+                })),
+                None,
+            )
+            .await;
+        let _ = self
+            .client
+            .send_command(
+                "Target.disposeBrowserContext",
+                Some(json!({ "browserContextId": id })),
+                None,
+            )
+            .await;
     }
 
     /// Keep the configured download location and turn on `Browser.download*`
@@ -4666,6 +4891,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn native_download_events_never_replace_the_visible_profiles_delegate() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+
+        for context_supported in [true, false] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("ws://{}", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+                let mut calls = Vec::new();
+                while let Some(Ok(Message::Text(text))) = ws.next().await {
+                    let cmd: Value = serde_json::from_str(&text).unwrap();
+                    let id = &cmd["id"];
+                    let response = match cmd["method"].as_str().unwrap() {
+                        "Target.createBrowserContext" if context_supported => {
+                            json!({"id":id,"result":{"browserContextId":"temporary"}})
+                        }
+                        "Target.disposeBrowserContext" => json!({"id":id,"result":{}}),
+                        _ => json!({"id":id,"error":{"code":-32000,"message":"unavailable"}}),
+                    };
+                    calls.push((cmd["method"].clone(), cmd["params"].clone()));
+                    ws.send(Message::Text(response.to_string())).await.unwrap();
+                }
+                calls
+            });
+            let client = CdpClient::connect(&url).await.unwrap();
+            let mgr = test_manager_from(client, url, vec![]);
+            mgr.observe_native_downloads().await;
+            mgr.client.close().await;
+            let calls = server.await.unwrap();
+            assert_eq!(calls[0].0, "Target.createBrowserContext");
+            assert_eq!(calls[0].1["disposeOnDetach"], true);
+            if context_supported {
+                assert_eq!(calls.len(), 3);
+                assert_eq!(calls[1].0, "Browser.setDownloadBehavior");
+                assert_eq!(calls[1].1["browserContextId"], "temporary");
+                assert_eq!(calls[1].1["eventsEnabled"], true);
+                assert_eq!(calls[2].0, "Target.disposeBrowserContext");
+                assert_eq!(calls[2].1["browserContextId"], "temporary");
+            } else {
+                assert_eq!(calls.len(), 1);
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn test_obscura_ownership_excludes_attached_browser() {
         let mut manager = test_manager(Vec::new()).await;
         assert!(!manager.owns_obscura_process());
@@ -5156,13 +5428,15 @@ mod tests {
         // No set_pin_tab(true): legacy session, active on its only tab.
         assert_eq!(mgr.active_target_id().unwrap(), TARGET_A);
 
-        let newly_added = mgr.register_discovered_page(
-            TARGET_B,
-            "session-b",
-            "https://popup.example".to_string(),
-            String::new(),
-            "page".to_string(),
-        );
+        let newly_added = mgr
+            .register_discovered_page(
+                TARGET_B,
+                "session-b",
+                "https://popup.example".to_string(),
+                String::new(),
+                "page".to_string(),
+            )
+            .await;
 
         assert!(newly_added, "an untracked target must be registered");
         assert_eq!(
@@ -5182,13 +5456,15 @@ mod tests {
             !mgr.has_target(TARGET_B),
             "target must be untracked to exercise the vulnerable branch"
         );
-        let newly_added = mgr.register_discovered_page(
-            TARGET_B,
-            "session-b",
-            "https://foreign.example".to_string(),
-            String::new(),
-            "page".to_string(),
-        );
+        let newly_added = mgr
+            .register_discovered_page(
+                TARGET_B,
+                "session-b",
+                "https://foreign.example".to_string(),
+                String::new(),
+                "page".to_string(),
+            )
+            .await;
 
         assert!(newly_added, "an untracked target must be registered");
         assert_eq!(
@@ -5263,13 +5539,15 @@ mod tests {
 
         // A foreign tab appears and is discovered via a CDP event drain while
         // the session is gone.
-        let newly_added = mgr.register_discovered_page(
-            TARGET_B,
-            "session-b",
-            "https://foreign.example".to_string(),
-            String::new(),
-            "page".to_string(),
-        );
+        let newly_added = mgr
+            .register_discovered_page(
+                TARGET_B,
+                "session-b",
+                "https://foreign.example".to_string(),
+                String::new(),
+                "page".to_string(),
+            )
+            .await;
         assert!(
             newly_added,
             "the foreign tab is still registered so it shows in `tab list`"
@@ -5299,13 +5577,15 @@ mod tests {
         mgr.set_pin_tab(true);
         assert!(mgr.restore_target_binding(TARGET_A, "https://mine.example"));
 
-        let newly_added = mgr.register_discovered_page(
-            TARGET_A,
-            "session-a",
-            "https://mine.example/updated".to_string(),
-            "Updated Title".to_string(),
-            "page".to_string(),
-        );
+        let newly_added = mgr
+            .register_discovered_page(
+                TARGET_A,
+                "session-a",
+                "https://mine.example/updated".to_string(),
+                "Updated Title".to_string(),
+                "page".to_string(),
+            )
+            .await;
 
         assert!(
             !newly_added,
@@ -5321,6 +5601,48 @@ mod tests {
             Some(TARGET_A),
             "binding must be unaffected by a metadata-only update"
         );
+    }
+
+    #[tokio::test]
+    async fn discovered_target_window_probe_only_rejects_confirmed_missing_window() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+            while let Some(Ok(Message::Text(text))) = ws.next().await {
+                let cmd: Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(cmd["method"], "Browser.getWindowForTarget");
+                let id = &cmd["id"];
+                let response = match cmd["params"]["targetId"].as_str().unwrap() {
+                    "panel" => json!({"id": id, "error": {
+                        "code": -32000, "message": "Browser window not found"
+                    }}),
+                    "unsupported" => json!({"id": id, "error": {
+                        "code": -32601, "message": "Method not found"
+                    }}),
+                    "tab" => json!({"id": id, "result": {"windowId": 1}}),
+                    "silent" => continue,
+                    id => panic!("unexpected target {id}"),
+                };
+                ws.send(Message::Text(response.to_string())).await.unwrap();
+            }
+        });
+        let client = CdpClient::connect(&url).await.unwrap();
+        let mgr = test_manager_from(client, url, Vec::new());
+        assert!(mgr.discovered_target_has_no_window("panel").await);
+        assert!(!mgr.discovered_target_has_no_window("tab").await);
+        assert!(!mgr.discovered_target_has_no_window("unsupported").await);
+        let timed = tokio::time::timeout(
+            Duration::from_secs(1),
+            mgr.discovered_target_has_no_window("silent"),
+        )
+        .await;
+        assert_eq!(timed, Ok(false));
+        server.abort();
     }
 
     #[tokio::test]

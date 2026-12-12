@@ -44,10 +44,10 @@ pub fn execute(
         for point in [&mut params.from, &mut params.to] {
             *point = resolve_point(
                 Some(capture_id),
-                point.x,
-                point.y,
+                (point.x, point.y),
                 args.max_capture_age_ms,
                 &window,
+                adapter,
             )?;
         }
     }

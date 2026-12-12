@@ -7,6 +7,7 @@ Multiple isolated browser sessions with state persistence and concurrent browsin
 ## Contents
 
 - [Named Sessions](#named-sessions)
+- [Workspaces](#workspaces)
 - [Session Isolation Properties](#session-isolation-properties)
 - [Attaching to a Running Firefox](#attaching-to-a-running-firefox)
 - [Tab Pinning in a Shared Browser](#tab-pinning-in-a-shared-browser)
@@ -41,6 +42,16 @@ agent-browser --session public open https://example.com
 agent-browser --session auth fill @e1 "user@example.com"
 agent-browser --session public get text body
 ```
+
+## Workspaces
+
+Use `agent-browser --session NAME workspace create` to register a named local session. `workspace list` lists registrations, and `agent-browser --session NAME workspace switch --json` returns `data.session` and `data.paused`. Pass the returned session on later commands or calls. The default session stays the same.
+
+Use `agent-browser --session NAME workspace handoff` to pause automation and leave the browser open for manual use. `workspace resume` allows automation again. Take a fresh snapshot after resuming. `workspace close` removes the registration after a successful close and retains the profile.
+
+MCP exposes `agent_browser_workspace_create`, `agent_browser_workspace_switch`, `agent_browser_workspace_close`, `agent_browser_workspace_list`, `agent_browser_handoff`, and `agent_browser_resume` in the `tabs` profile. Pass `session` explicitly except for list. Parallel [workflows](commands.md#workflows) require registered sessions with separate local profiles.
+
+Use the CLI or MCP tools to manage workspace registrations and handoffs. Dashboard chat can use `fast-observe` to read its session.
 
 ## Session Isolation Properties
 

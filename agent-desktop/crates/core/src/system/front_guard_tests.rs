@@ -17,7 +17,7 @@ pub(super) fn pid_of(id: &str) -> u32 {
         "new" => 9,
         "mine" => 5,
         "child" => 300,
-        "forwarded" => 7,
+        "forwarded" | "back" => 7,
         _ => 1,
     }
 }
@@ -38,6 +38,7 @@ pub(super) struct Desk {
     pub(super) kids: Mutex<Vec<u32>>,
     gave_back_at: Mutex<Option<Instant>>,
     obeys: bool,
+    allow_return: bool,
 }
 
 impl Desk {
@@ -49,11 +50,25 @@ impl Desk {
             kids: Mutex::new(Vec::new()),
             gave_back_at: Mutex::new(None),
             obeys,
+            allow_return: true,
         }
     }
 
     fn user_opens_a_window(&self) {
         *self.now.lock().unwrap() = front("mine", &["user", "mine"]);
+    }
+
+    /// The user's window is in front of two applications.
+    pub(super) fn background_window(&self) {
+        *self.now.lock().unwrap() = front("user", &["user", "back", "other"]);
+    }
+
+    pub(super) fn background_takes_front(&self) {
+        *self.now.lock().unwrap() = front("back", &["user", "back", "other"]);
+    }
+
+    pub(super) fn other_takes_front(&self) {
+        *self.now.lock().unwrap() = front("other", &["user", "back", "other"]);
     }
 
     pub(super) fn intrude_top_only(&self) {
@@ -110,6 +125,10 @@ impl SystemOps for Desk {
 
     fn spawned_descendants(&self, _root: u32, _since_ms: u64) -> Option<Vec<u32>> {
         Some(self.kids.lock().unwrap().clone())
+    }
+
+    fn allow_focus_return(&self) -> bool {
+        self.allow_return
     }
 
     fn read_front(&self, _deadline: Deadline) -> Result<FrontView, AdapterError> {
@@ -220,6 +239,53 @@ fn a_window_the_user_opens_during_the_command_is_never_given_back() {
 }
 
 #[test]
+fn an_already_open_window_the_launch_raises_is_given_back_once_the_launch_names_it() {
+    let desk = Desk::new(true);
+    desk.background_window();
+    let (_, outcome) = run(&desk, InteractionPolicy::headless(), |mark| {
+        desk.background_takes_front();
+        std::thread::sleep(Duration::from_millis(80));
+        mark.learn_target(pid_of("back"));
+        std::thread::sleep(Duration::from_millis(120));
+    });
+    assert_eq!(outcome, FrontOutcome::GivenBack);
+    assert!(outcome.focus_returned());
+    assert_eq!(desk.calls(), ["keep_below back user", "give_back user"]);
+}
+
+#[test]
+fn a_switch_to_another_app_during_a_launch_ends_the_watch_and_is_never_taken_back() {
+    let desk = Desk::new(true);
+    desk.background_window();
+    let (_, outcome) = run(&desk, InteractionPolicy::headless(), |mark| {
+        desk.other_takes_front();
+        std::thread::sleep(Duration::from_millis(80));
+        mark.learn_target(pid_of("back"));
+        std::thread::sleep(Duration::from_millis(80));
+        desk.background_takes_front();
+        std::thread::sleep(Duration::from_millis(120));
+    });
+    assert_eq!(outcome, FrontOutcome::Clean);
+    assert!(desk.calls().is_empty());
+}
+
+#[test]
+fn a_switch_to_the_users_window_before_the_launch_is_named_is_never_taken_back() {
+    let desk = Desk::new(true);
+    desk.background_window();
+    let (_, outcome) = run(&desk, InteractionPolicy::headless(), |mark| {
+        desk.other_takes_front();
+        std::thread::sleep(Duration::from_millis(80));
+        desk.background_takes_front();
+        std::thread::sleep(Duration::from_millis(80));
+        mark.learn_target(pid_of("back"));
+        std::thread::sleep(Duration::from_millis(120));
+    });
+    assert_eq!(outcome, FrontOutcome::Clean);
+    assert!(desk.calls().is_empty());
+}
+
+#[test]
 fn a_command_that_changes_nothing_ends_clean_with_no_give_back() {
     let desk = Desk::new(true);
     let (_, outcome) = run(&desk, InteractionPolicy::headless(), |_| ());
@@ -242,6 +308,16 @@ fn a_front_that_cannot_be_returned_reports_the_failure() {
 fn a_policy_that_allows_focus_steal_runs_the_command_with_no_reads() {
     let desk = Desk::new(true);
     let (_, outcome) = run(&desk, InteractionPolicy::headed(), |_| desk.intrude());
+    assert_eq!(outcome, FrontOutcome::Off);
+    assert_eq!(*desk.reads.lock().unwrap(), 0);
+    assert!(desk.calls().is_empty());
+}
+
+#[test]
+fn an_adapter_can_disable_focus_return_when_the_user_switches_windows() {
+    let mut desk = Desk::new(true);
+    desk.allow_return = false;
+    let (_, outcome) = run(&desk, InteractionPolicy::headless(), |_| desk.intrude());
     assert_eq!(outcome, FrontOutcome::Off);
     assert_eq!(*desk.reads.lock().unwrap(), 0);
     assert!(desk.calls().is_empty());

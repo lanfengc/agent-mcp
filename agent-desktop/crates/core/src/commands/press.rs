@@ -104,6 +104,7 @@ pub fn execute(
                     )?,
                     None => crate::actions::headed_focus::focus_process_window(
                         process.clone(),
+                        &live.name,
                         adapter,
                         context,
                         &lease,
@@ -149,6 +150,10 @@ pub fn execute(
         adapter,
         context,
     )
+}
+
+pub fn supports_background_key(raw: &str) -> bool {
+    parse_combo_normalized(raw).is_ok_and(|combo| auto_background_key(&combo))
 }
 
 fn auto_background_key(combo: &crate::KeyCombo) -> bool {

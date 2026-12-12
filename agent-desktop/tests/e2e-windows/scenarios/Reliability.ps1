@@ -6,9 +6,7 @@
     removal, appear-later is observed by `wait --text` and by a post-action
     selector, and `wait enabled` on delayed-button.
 
-    One correction, measured live against this fixture and binary and cited
-    in the sub-phase report: the plan does not state a `--timeout-ms` for
-    the stale-ref leg, and the default auto-wait budget matters here. A
+    The stale-ref leg sets an explicit auto-wait budget. A
     plain `click` on the pre-removal ref does not surface STALE_REF at all
     under the default budget - it returns generic `TIMEOUT` after ~5s,
     because the resolve loop treats "no live candidate found yet" as

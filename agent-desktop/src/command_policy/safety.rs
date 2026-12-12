@@ -16,6 +16,7 @@ const ALLOWED_COMMANDS_ENV: &str = "AGENT_DESKTOP_ALLOWED_COMMANDS";
 const AUDIT_LOG_ENV: &str = "AGENT_DESKTOP_AUDIT_LOG";
 
 pub(crate) struct SafetyPolicy {
+    pub(crate) background_only: bool,
     read_only: bool,
     allowed_commands: Option<Vec<String>>,
     audit_log: Option<Mutex<File>>,
@@ -27,6 +28,7 @@ impl SafetyPolicy {
         let allowed_commands = allowed_commands()?;
         let audit_log = audit_log()?;
         Ok(Self {
+            background_only: agent_desktop_windows::background_only()?,
             read_only,
             allowed_commands,
             audit_log,
@@ -35,6 +37,20 @@ impl SafetyPolicy {
 
     pub(crate) fn check(&self, cmd: &Commands) -> Result<(), AppError> {
         self.check_command(cmd.name(), changes_state(cmd))
+    }
+
+    pub(crate) fn admit(&self, cmd: &Commands, headed: bool) -> Result<(), AppError> {
+        self.check(cmd)?;
+        if self.background_only {
+            if headed {
+                return Err(denied(
+                    "AGENT_DESKTOP_BACKGROUND_ONLY excludes --headed",
+                    "Run the command without --headed.",
+                ));
+            }
+            super::background::check(cmd)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn audit(&self, command: &str, result: &Result<Value, AppError>, elapsed: Duration) {
@@ -175,7 +191,7 @@ fn audit_log() -> Result<Option<Mutex<File>>, AppError> {
     Ok(Some(Mutex::new(file)))
 }
 
-fn denied(message: impl Into<String>, suggestion: impl Into<String>) -> AppError {
+pub(super) fn denied(message: impl Into<String>, suggestion: impl Into<String>) -> AppError {
     AdapterError::new(ErrorCode::PolicyDenied, message)
         .with_suggestion(suggestion)
         .with_disposition(DeliverySemantics::not_delivered())

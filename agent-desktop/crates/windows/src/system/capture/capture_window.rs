@@ -55,8 +55,9 @@ pub(crate) fn capture_window(
     let (mut width, mut height) = window_capture_size(handle)?;
     let pixels =
         if iconic {
-            if std::env::var_os("AGENT_DESKTOP_NO_CAPTURE_RESTORE").as_deref()
-                == Some(std::ffi::OsStr::new("1"))
+            if crate::system::background::background_only()?
+                || std::env::var_os("AGENT_DESKTOP_NO_CAPTURE_RESTORE").as_deref()
+                    == Some(std::ffi::OsStr::new("1"))
             {
                 return Err(AdapterError::new(ErrorCode::ActionNotSupported,
                 "A background capture cannot obtain a fresh frame while the window is minimized")

@@ -14,16 +14,14 @@ pub(crate) fn restore_command(policy: InteractionPolicy) -> i32 {
     }
 }
 
-/// A restore of a minimized window needs a policy that lets a window take the
-/// focus: applications such as the Microsoft Management Console and Character
-/// Map activate themselves while they are restored whatever show command is
-/// used, so no quiet un-minimize exists. A window that is not minimized, a
-/// maximized one coming back to its normal size, restores headless.
+/// The background-only CLI permits explicit restore by ID with SW_SHOWNOACTIVATE.
+/// Apps may still activate themselves in response to the restore.
 pub(crate) fn restore_permitted(
     minimized: bool,
     policy: InteractionPolicy,
+    background_only: bool,
 ) -> Result<(), agent_desktop_core::AdapterError> {
-    if minimized {
+    if minimized && !background_only {
         agent_desktop_core::WindowOp::require_unminimize_allowed(policy)?;
     }
     Ok(())

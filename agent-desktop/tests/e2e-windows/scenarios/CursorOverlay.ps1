@@ -3,8 +3,7 @@
 <#
     CursorOverlay.ps1 - the cursor overlay's properties asserted by
     independent observation, never by the product's own envelope. Five
-    legs, matching the plan's own list: the overlay paints (a screen pixel,
-    KTD8/A29-4 - hit-testing cannot be the oracle because WS_EX_TRANSPARENT
+    legs: the overlay paints (a screen pixel, A29-4, because WS_EX_TRANSPARENT
     makes a layered window invisible to WindowFromPoint), it does not take
     the foreground, it does not intercept input, its cursor arrives before
     the action it precedes dispatches, and teardown leaves nothing behind.

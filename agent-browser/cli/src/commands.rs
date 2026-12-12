@@ -100,6 +100,10 @@ pub fn is_top_level_command(value: &str) -> bool {
     matches!(
         value,
         "open"
+            | "workspace"
+            | "fast-observe"
+            | "fast-act"
+            | "workflow"
             | "goto"
             | "navigate"
             | "back"
@@ -2227,11 +2231,15 @@ fn parse_command_inner(
                     //   tab new [url]
                     //   tab new --label <name> [url]
                     //   tab new [url] --label <name>
-                    //   tab new [--label <name>] -- <url>
+                    //   tab new [--background] [--label <name>] -- <url>
                     let mut cmd = json!({ "id": id, "action": "tab_new" });
                     let mut i = 1;
                     while i < rest.len() {
                         match rest[i] {
+                            "--background" => {
+                                cmd["background"] = json!(true);
+                                i += 1;
+                            }
                             "--label" => {
                                 let name = rest.get(i + 1).ok_or(ParseError::MissingArguments {
                                     context: "tab new --label".to_string(),
@@ -2255,7 +2263,7 @@ fn parse_command_inner(
                             other => {
                                 return Err(ParseError::UnknownSubcommand {
                                     subcommand: other.to_string(),
-                                    valid_options: &["--label", "<url>"],
+                                    valid_options: &["--background", "--label", "<url>"],
                                 });
                             }
                         }

@@ -3,6 +3,7 @@ use clap::Parser;
 
 fn policy(read_only: bool, allowed: Option<Vec<&str>>) -> SafetyPolicy {
     SafetyPolicy {
+        background_only: false,
         read_only,
         allowed_commands: allowed.map(|entries| entries.into_iter().map(str::to_string).collect()),
         audit_log: None,
@@ -34,6 +35,7 @@ fn audited_policy(test: &str) -> (SafetyPolicy, PathBuf) {
         .open(dir.join("audit.jsonl"))
         .unwrap();
     let policy = SafetyPolicy {
+        background_only: false,
         read_only: false,
         allowed_commands: None,
         audit_log: Some(Mutex::new(file)),
@@ -51,7 +53,8 @@ fn logged_record(policy: SafetyPolicy, dir: &std::path::Path) -> (String, Value)
 
 fn mouse_click() -> Commands {
     Commands::MouseClick(crate::cli_args::actions::MouseClickArgs {
-        xy: "10,20".into(),
+        xy: Some("10,20".into()),
+        window_xy: None,
         button: "left".into(),
         count: 1,
         modifiers: Vec::new(),
@@ -65,6 +68,126 @@ fn mouse_click() -> Commands {
             client: false,
         },
     })
+}
+
+#[test]
+fn background_only_admits_observation_and_targeted_input() {
+    let mut strict = policy(false, None);
+    strict.background_only = true;
+    for args in [
+        &["list-windows"][..],
+        &["screenshot", "--window-id", "w-1", "shot.png"],
+        &["restore", "--window-id", "w-1"],
+        &[
+            "press",
+            "--window-id",
+            "w-1",
+            "--receiver-hwnd",
+            "w-2",
+            "--text",
+            "测试",
+        ],
+        &["press", "Enter", "--window-id", "w-1"],
+        &["mouse-click", "--window-id", "w-1", "--xy", "2,3"],
+        &["mouse-click", "--window-id", "w-1", "--window-xy", "2,3"],
+        &["mouse-wheel", "--window-id", "w-1", "--x", "2", "--y", "3"],
+        &["click", "@s8f3k2p9:e1"],
+        &["set-value", "@s8f3k2p9:e1", "123"],
+        &[
+            "batch",
+            r#"[{"command":"version"},{"command":"press","args":{"window_id":"w-1","combo":"tab"}}]"#,
+        ],
+    ] {
+        strict
+            .admit(&command(args), false)
+            .unwrap_or_else(|err| panic!("{args:?} {err}"));
+    }
+    assert_eq!(
+        strict.admit(&mouse_click(), true).unwrap_err().code(),
+        "POLICY_DENIED"
+    );
+    strict.read_only = true;
+    assert_eq!(
+        strict.admit(&mouse_click(), false).unwrap_err().code(),
+        "POLICY_DENIED"
+    );
+}
+
+#[test]
+fn background_only_blocks_foreground_paths_before_dispatch() {
+    let mut strict = policy(false, None);
+    strict.background_only = true;
+    for args in [
+        &["clipboard-get"][..],
+        &["clipboard-set", "text"],
+        &["clipboard-clear"],
+        &["focus", "@s8f3k2p9:e1"],
+        &["session", "start", "--cursor"],
+        &["launch", "Fixture"],
+        &["restore", "--app", "Fixture"],
+        &["press", "--window-id", "w-1", "--text", "unpinned"],
+        &["press", "enter", "--app", "Fixture"],
+        &["press", "ctrl+c", "--window-id", "w-1", "--force"],
+        &["press", "ctrl+v", "--background", "--window-id", "w-1"],
+        &["press", "a", "--window-id", "w-1"],
+        &[
+            "press",
+            "--text",
+            "\u{16}",
+            "--window-id",
+            "w-1",
+            "--receiver-hwnd",
+            "w-2",
+        ],
+        &["mouse-click", "--xy", "1,2"],
+        &[
+            "mouse-click",
+            "--window-id",
+            "w-1",
+            "--xy",
+            "1,2",
+            "--cursor-fallback",
+        ],
+        &[
+            "mouse-click",
+            "--window-id",
+            "w-1",
+            "--xy",
+            "1,2",
+            "--restore-minimized",
+        ],
+        &["mouse-move", "--xy", "1,2"],
+        &["mouse-wheel", "--x", "1", "--y", "2"],
+    ] {
+        let cmd = command(args);
+        assert!(policy(false, None).admit(&cmd, false).is_ok());
+        let error = strict.admit(&cmd, false).unwrap_err();
+        assert_eq!(error.code(), "POLICY_DENIED", "{args:?}");
+        let AppError::Adapter(error) = error else {
+            panic!()
+        };
+        assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+    }
+}
+
+#[test]
+fn background_only_preflights_the_entire_batch() {
+    let mut strict = policy(false, None);
+    strict.background_only = true;
+    let batch = command(&[
+        "batch",
+        r#"[
+        {"command":"mouse-click","args":{"window_id":"w-1","xy":"2,3"}},
+        {"command":"mouse-click","args":{"window_id":"w-1","xy":"2,3","cursor_fallback":true}}
+    ]"#,
+    ]);
+    let error = strict.admit(&batch, false).unwrap_err();
+    assert_eq!(error.code(), "POLICY_DENIED");
+    let AppError::Adapter(error) = error else {
+        panic!()
+    };
+    assert_eq!(error.details.unwrap()["batch_index"], 1);
+    assert_eq!(error.disposition, DeliverySemantics::not_delivered());
 }
 
 #[test]

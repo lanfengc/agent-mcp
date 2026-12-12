@@ -2,6 +2,7 @@
 """Enforces CI workflow efficiency, cache hygiene, and prune safety invariants."""
 
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -158,6 +159,9 @@ def check_prune_script(repo_root):
     script = repo_root / "scripts" / "prune-ci-target-cache.sh"
     if not script.is_file():
         return ["scripts/prune-ci-target-cache.sh is missing"]
+    bash = shutil.which("bash")
+    if bash is None:
+        return ["bash is required to verify scripts/prune-ci-target-cache.sh"]
 
     with tempfile.TemporaryDirectory(prefix="ad-ci-hygiene-prune-") as tmp:
         target = Path(tmp) / "target"
@@ -172,15 +176,15 @@ def check_prune_script(repo_root):
             target / "debug" / "deps" / "windows_private_file_install-0123456789abcdef",
             target / "debug" / ".fingerprint" / "agent_desktop_core-0123456789abcdef" / "lib",
             target / "debug" / "incremental" / "crate" / "dep-graph.bin",
-            target / "release" / "agent-desktop",
-            target / "release-ffi" / "libagent_desktop_ffi.dylib",
+            target / "release" / "agent-desktop.exe",
+            target / "release-ffi" / "agent_desktop_ffi.dll",
         ]
         for path in keep_files + drop_files:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"fixture")
 
         proc = subprocess.run(
-            ["bash", str(script), str(target)],
+            [bash, str(script), str(target)],
             cwd=str(repo_root),
             capture_output=True,
             text=True,

@@ -3,19 +3,23 @@
 //! Every case fails before a browser would start; `AGENT_BROWSER_EXECUTABLE_PATH`
 //! points nowhere so a command that is not stopped by the allowlist check fails
 //! with a different message and these tests go red.
-#![cfg(unix)]
-
+use std::ffi::OsString;
 use std::fs;
+use std::os::windows::{ffi::OsStringExt, fs::OpenOptionsExt};
 use std::process::{Command, Output};
 use tempfile::TempDir;
 
 const BIN: &str = env!("CARGO_BIN_EXE_agent-browser");
 const EMPTY: &str = "Allowed domains list is empty";
 
-fn run(home: &TempDir, envs: &[(&str, &str)], args: &[&str]) -> (Output, String) {
+fn test_command(home: &TempDir) -> Command {
     let mut cmd = Command::new(BIN);
     for (key, _) in std::env::vars_os() {
-        if key.to_string_lossy().starts_with("AGENT_BROWSER_") {
+        if key
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("AGENT_BROWSER_")
+        {
             cmd.env_remove(key);
         }
     }
@@ -23,20 +27,35 @@ fn run(home: &TempDir, envs: &[(&str, &str)], args: &[&str]) -> (Output, String)
         .env_remove("AI_GATEWAY_URL");
     cmd.current_dir(home.path())
         .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
         .env("AGENT_BROWSER_SOCKET_DIR", home.path().join("sock"))
         .env("AGENT_BROWSER_SESSION", "allowlist")
-        .env("AGENT_BROWSER_EXECUTABLE_PATH", "/nonexistent/chrome")
+        .env(
+            "AGENT_BROWSER_EXECUTABLE_PATH",
+            home.path().join("nonexistent-chrome.exe"),
+        )
+        .env("AGENT_BROWSER_IDLE_TIMEOUT_MS", "2000")
+        .env("NO_PROXY", "127.0.0.1,localhost")
         .env("NO_COLOR", "1")
         .args(["--json"]);
-    for (key, value) in envs {
-        cmd.env(key, value);
-    }
-    let output = cmd.args(args).output().unwrap();
-    let text = format!(
+    cmd
+}
+
+fn output_text(output: &Output) -> String {
+    format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
-    );
+    )
+}
+
+fn run(home: &TempDir, envs: &[(&str, &str)], args: &[&str]) -> (Output, String) {
+    let output = test_command(home)
+        .envs(envs.iter().copied())
+        .args(args)
+        .output()
+        .unwrap();
+    let text = output_text(&output);
     (output, text)
 }
 
@@ -89,29 +108,14 @@ fn a_blank_env_var_does_not_block_close_or_session_list() {
 
 #[test]
 fn a_non_utf8_env_var_is_rejected() {
-    use std::os::unix::ffi::OsStrExt;
     let home = TempDir::new().unwrap();
-    let bad = std::ffi::OsStr::from_bytes(b"example.com,\xff");
-    let mut cmd = Command::new(BIN);
-    for (key, _) in std::env::vars_os() {
-        if key.to_string_lossy().starts_with("AGENT_BROWSER_") {
-            cmd.env_remove(key);
-        }
-    }
-    let output = cmd
-        .current_dir(home.path())
-        .env("HOME", home.path())
-        .env("AGENT_BROWSER_SOCKET_DIR", home.path().join("sock"))
-        .env("AGENT_BROWSER_EXECUTABLE_PATH", "/nonexistent/chrome")
+    let bad = OsString::from_wide(&[0xd800]);
+    let output = test_command(&home)
         .env("AGENT_BROWSER_ALLOWED_DOMAINS", bad)
-        .args(["--json", "open", "http://127.0.0.1:1/"])
+        .args(["open", "http://127.0.0.1:1/"])
         .output()
         .unwrap();
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let text = output_text(&output);
     assert!(!output.status.success(), "{text}");
     assert!(text.contains("not valid UTF-8"), "{text}");
 }
@@ -167,7 +171,6 @@ fn an_unusable_allowlist_in_the_config_fails_instead_of_being_skipped() {
 
 #[test]
 fn an_unreadable_or_non_utf8_config_fails_instead_of_being_skipped() {
-    use std::os::unix::fs::PermissionsExt;
     let home = TempDir::new().unwrap();
     let dir = home.path().join(".agent-browser");
     fs::create_dir_all(&dir).unwrap();
@@ -179,25 +182,50 @@ fn an_unreadable_or_non_utf8_config_fails_instead_of_being_skipped() {
     fs::write(&path, bytes).unwrap();
     let (output, text) = run(&home, &[], &["open", "http://127.0.0.1:1/"]);
     assert!(!output.status.success(), "non-utf8: {text}");
-    assert!(!text.contains("nonexistent"), "non-utf8: {text}");
+    assert!(text.contains("invalid config file"), "non-utf8: {text}");
 
     fs::write(&path, r#"{"allowedDomains": ["a.example"]}"#).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    let _lock = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
     let (output, text) = run(&home, &[], &["open", "http://127.0.0.1:1/"]);
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-    assert!(!output.status.success(), "mode 000: {text}");
-    assert!(text.contains("cannot read config"), "mode 000: {text}");
+    assert!(!output.status.success(), "sharing violation: {text}");
+    assert!(
+        text.contains("cannot read config"),
+        "sharing violation: {text}"
+    );
 }
 
 /// A one-shot gateway: the first request answers with a tool call, the next
 /// with plain text. Nothing leaves the machine.
-fn fake_gateway(command: &'static str) -> (String, std::thread::JoinHandle<()>) {
+fn fake_gateway(command: String) -> (String, std::thread::JoinHandle<()>) {
     use std::io::{Read, Write};
+    use std::time::{Duration, Instant};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let handle = std::thread::spawn(move || {
+        let timeout = Duration::from_secs(15);
         for turn in 0..2 {
-            let (mut stream, _) = listener.accept().unwrap();
+            let deadline = Instant::now() + timeout;
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(
+                            Instant::now() < deadline,
+                            "gateway request {turn} timed out"
+                        );
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("could not accept gateway request: {error}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream.set_read_timeout(Some(timeout)).unwrap();
+            stream.set_write_timeout(Some(timeout)).unwrap();
             let mut buf = Vec::new();
             let mut chunk = [0u8; 4096];
             loop {
@@ -248,7 +276,7 @@ fn chat_passes_the_allowlist_to_the_commands_it_runs() {
     // `read` enforces the allowlist in the daemon without starting a browser.
     // With the list forwarded, the host is refused; without it the fetch would
     // fail on the connection instead.
-    let (url, gateway) = fake_gateway("agent-browser read http://127.0.0.1:1/");
+    let (url, gateway) = fake_gateway("agent-browser read http://127.0.0.1:1/".into());
     let home = TempDir::new().unwrap();
     let (_, text) = run(
         &home,
@@ -286,8 +314,7 @@ fn the_chat_model_cannot_confirm_or_deny_actions() {
         "batch 'open about:blank' 'deny c_1234'",
         "batch",
     ] {
-        let command: &'static str = Box::leak(format!("agent-browser {command}").into_boxed_str());
-        let (url, gateway) = fake_gateway(command);
+        let (url, gateway) = fake_gateway(format!("agent-browser {command}"));
         let home = TempDir::new().unwrap();
         let (_, text) = run(
             &home,

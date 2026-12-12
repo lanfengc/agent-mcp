@@ -1,8 +1,7 @@
 #Requires -Version 5.1
 
 <#
-    SplitIntegrity.ps1 - U11: confirms live what four sub-phases could only
-    unit-test - that a Medium-integrity observation read crosses the
+    This scenario confirms that a Medium-integrity observation read crosses the
     Medium/High boundary, an input write does not and surfaces a
     fail-closed envelope, and a capture behaves as measured - on staging
     A24-4 proved available on this class of box (CreateRestrictedToken +
@@ -167,12 +166,9 @@ function Assert-MediumActionFailsClosed {
        nothing of its own to resolve against and fails STRICT
        re-identification (`STALE_REF`/`resolve_no_candidate`, inside an
        `actionability_timeout`) before it ever reaches the input-delivery
-       boundary `PERM_DENIED` names. Both are genuine fail-closed, nothing-
-       landed outcomes for the same reason the plan's own read leg accepts
-       either a populated or a `None` `process_instance` branch (KTD3's
-       fail-closed elevated-process path) rather than pre-judging it -
-       this is that same branch firing one step earlier than the plan's
-       text anticipated, recorded rather than forced into a single code. #>
+       boundary `PERM_DENIED` names. Both outcomes mean no input was sent.
+       The read leg can likewise return a populated or absent process identity
+       depending on whether the adapter can observe the elevated process. #>
     param([Parameter(Mandatory = $true)]$Envelope, [Parameter(Mandatory = $true)][string]$LegLabel)
     if ($Envelope['ok'] -ne $false) {
         throw "${LegLabel}: expected a fail-closed envelope from Medium, got ok=true"

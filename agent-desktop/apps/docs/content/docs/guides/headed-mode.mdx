@@ -30,7 +30,7 @@ Physical input gets no confirmation from the OS, so a physical result is usually
 
 ## Which commands need `--headed`
 
-`triple-click` and `double-click` need `--headed`. `hover`, `drag`, `mouse-move`, `mouse-click`, and `mouse-wheel` also need it for screen coordinates without a window id. Their `--window-id` forms deliver to one window in the background. `key-down`, `key-up`, `mouse-down`, and `mouse-up` never deliver input in either mode; see the [keyboard](/desktop/commands/keyboard#key-down) and [mouse](/desktop/commands/mouse#mouse-down) references.
+`triple-click` and `double-click` need `--headed`. `hover`, `drag`, `mouse-move`, `mouse-click`, and `mouse-wheel` also need it for screen coordinates without a window id. Their `--window-id` forms target one window. Use `mouse-click --window-id` with `--window-xy` for a window-relative accessibility click or with `--xy` for window messages. `key-down`, `key-up`, `mouse-down`, and `mouse-up` never deliver input in either mode; see the [keyboard](/desktop/commands/keyboard#key-down) and [mouse](/desktop/commands/mouse#mouse-down) references.
 
 <table>
   <thead>
@@ -38,7 +38,7 @@ Physical input gets no confirmation from the OS, so a physical result is usually
   </thead>
   <tbody>
     <tr><td><code>right-click</code></td><td><code>--headed</code></td></tr>
-    <tr><td><code>type</code></td><td><code>--headed</code></td></tr>
+    <tr><td><code>type</code></td><td>Headless for native Edit and RichEdit controls and empty writable fields. For other fields, use <code>--headed</code> to insert text or <code>set-value</code> to replace it.</td></tr>
     <tr><td><code>focus</code></td><td><code>--headed</code></td></tr>
     <tr><td><code>scroll</code></td><td>Headless</td></tr>
     <tr><td><code>list-notifications</code></td><td>Headless while the Action Center is open</td></tr>

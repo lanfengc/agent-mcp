@@ -9,13 +9,17 @@ lanfengc independently developed `agent-android` in Rust. It is distributed unde
 ## agent-desktop
 
 - Upstream: https://github.com/vercel-labs/agent-desktop
-- Snapshot: [v1.4.0](https://github.com/vercel-labs/agent-desktop/releases/tag/v1.4.0), `43d839c169979447d3f2773193fc99e41ee7fcde` (imported 2026-12-02)
+- Snapshot: [v1.4.1](https://github.com/vercel-labs/agent-desktop/releases/tag/v1.4.1), `e00ed7ab4b53e5dbbe2a01600783b33ca97fbd29` (imported 2026-12-12)
 - License: Apache License 2.0, see `agent-desktop/LICENSE`
 - Copyright: Vercel, Inc. and agent-desktop contributors
 
 Local modifications:
 
-- Imported v1.4.0 from the previous stable snapshot `b0b7277bea09b770ef9d1fb45aad667bc432cd57`. This includes the 2.7 JSON contract, foreground policy changes, reference identity evidence, Windows UI Automation fixes and updated embedded skills and C header. The workspace builds the Windows adapter only.
+- Removed eight macOS and Linux troubleshooting notes and the obsolete macOS performance probe test, and updated the remaining benchmark references. The dependency policy job verifies and runs the Windows MSVC build of cargo-deny 0.20.2. Removed three advisory exemptions for the omitted zbus dependencies.
+- Updated the Windows workspace from v1.4.0 (`43d839c169979447d3f2773193fc99e41ee7fcde`) to v1.4.1. This includes text readback and native edit support, window-scoped operations, UI Automation and interaction lock fixes, MCP session handling, static MSVC runtime linking, and the matching FFI, npm, and documentation updates. The release and verification scripts target the Windows workspace.
+- Kept the local `mouse-click --window-id ID --xy X,Y` message path alongside the upstream `--window-xy X,Y` semantic click. Window-frame coordinates are mutually exclusive with the local client, capture, and background delivery options. Kept HWND key and text input alongside the new typing behavior. The optional Windows-adapted JEV example remains in the source tree.
+- Adjusted two Windows test fixtures. The lock directory fixture grants `WRITE_OWNER` for setup and cleanup while withholding `WRITE_DAC`. The windowless launch test allows three seconds for process and window discovery. Production permissions and timeouts are unchanged.
+- Previous import (v1.4.0). Updated from `b0b7277bea09b770ef9d1fb45aad667bc432cd57`. This includes the 2.7 JSON contract, foreground policy changes, reference identity evidence, Windows UI Automation fixes and updated embedded skills and C header. The workspace builds the Windows adapter only.
 - Added HWND-targeted named keys and UTF-16 text via window messages, including an explicit child receiver checked against the target window.
 - Added two background menu commands. `hover-click` matches the visible item in a window screenshot before sending button messages. `menu-select` sends a background click to the trigger, resolves a named link at the expected point in the window's accessibility tree, activates the link through the existing semantic click chain, and moves the virtual pointer away.
 - Added window-targeted wheel and drag delivery to the existing CLI and MCP commands. Both accept screenshot pixels with a capture ID or root-client coordinates. A drag holds and releases the button within one input window.
@@ -27,6 +31,7 @@ Local modifications:
 - Window-targeted clicks also accept explicit client pixels, descend nested child HWNDs and report partial message delivery as unsafe to retry. Headless MCP capture leaves minimized windows in place.
 - Added capture metadata: `capture_id`, `window_id`, `window_bounds`, `capture_bounds` and `capture_time_ms` on window screenshots, bound by `agent-desktop/crates/core/src/system/capture_token.rs`. On Windows, `capture_bounds` is the `DWMWA_EXTENDED_FRAME_BOUNDS` rectangle when the image has that size, and the window bounds otherwise. `PlatformAdapter` gained `capture_bounds` and `ocr_image` with defaults in `agent-desktop/crates/core/src/adapter/system.rs`. Three upstream doc comments in that file and one in `agent-desktop/crates/windows/src/system/adapter.rs` were shortened to keep both files under the 400-line limit.
 - Added execution policy: `AGENT_DESKTOP_READ_ONLY`, `AGENT_DESKTOP_ALLOWED_COMMANDS`, `AGENT_DESKTOP_AUDIT_LOG` and `AGENT_DESKTOP_MAX_CAPTURE_AGE_MS`, in `agent-desktop/src/command_policy/safety.rs` and `agent-desktop/src/dispatch/keyboard_mouse.rs`. Read-only mode refuses every command that changes state and keeps the observation commands, including the three that only write a file the caller names (`screenshot PATH`, `clipboard-get --out`, `trace export`). `agent-desktop/src/main.rs` checks the policy before the session placement below, so a relaunched command cannot bypass it.
+- Added optional `AGENT_DESKTOP_BACKGROUND_ONLY=1` for the Windows CLI and MCP server. Each batch passes a policy check before execution. The mode excludes system input, clipboard use, automatic focus return, implicit restore and cross-session relaunch. Targeted messages remain available when the user activates the window. Text messages require a verified receiver. Disabled windows can report an owned popup. An explicit restore by window ID uses `SW_SHOWNOACTIVATE`. Capture IDs record window DPI when available to reject stale coordinates.
 - Added Windows OCR fallback: `screenshot --ocr`, `--ocr-language` and `--ocr-query`, using `Windows.Media.Ocr` in `agent-desktop/crates/windows/src/system/ocr.rs`, with shared result types in `agent-desktop/crates/core/src/system/ocr_*.rs` and query matching in `agent-desktop/crates/core/src/commands/screenshot.rs`. `agent-desktop/crates/windows/Cargo.toml` adds the `windows-future` crate and the `Foundation_Collections`, `Globalization`, `Graphics_Imaging`, `Media_Ocr`, `Storage_Streams` and `Win32_System_WinRT` features of the `windows` crate for it.
 - Added minimized-window capture: `screenshot --window-id` restores a minimized window for `PrintWindow` and minimizes it again, in `agent-desktop/crates/windows/src/system/capture/capture_window.rs`; window geometry uses the placement's normal rectangle in `window_enum.rs`, and `capture_backend.rs` skips Windows Graphics Capture for a minimized window. Two upstream tests that expected a minimized window to be refused now expect the capture: `minimized_windows_are_rejected_before_bitmap_alloc` in `capture_window_tests.rs` and `minimized_window_capture_is_not_delivered_through_the_entry_point` in `screenshot_tests.rs`, both renamed.
 - Extended background clicks with `--restore-minimized`, `--cursor-fallback` and `--semantic`, in `agent-desktop/crates/windows/src/input/mouse/mouse_background.rs` and `mouse_background_semantic.rs`, with options in `agent-desktop/crates/core/src/input/background_click_options.rs`. `--semantic` accepts only the left button.
@@ -38,6 +43,8 @@ Local modifications:
 
 ## agent-browser
 
+- Local tab handling lets callers list tabs without starting a browser and open a background tab through the CLI and MCP. When a tab command starts local Chromium, discovery waits for its unique startup page before considering any fallback. Reuse requires a matching navigation history. Existing and externally attached blank tabs remain intact. Windows requests a nonactivating first show for background launches.
+
 - Upstream: https://github.com/vercel-labs/agent-browser
 - Snapshot: [v0.45.0](https://github.com/vercel-labs/agent-browser/releases/tag/v0.45.0), `f0a98351ec920bd826b22c98dacf8414f04b9832` (imported 2026-11-25)
 - License: Apache License 2.0, see `agent-browser/LICENSE`
@@ -45,6 +52,11 @@ Local modifications:
 
 Local modifications:
 
+- Adapted the allowed-domain and unknown-command MCP integration tests for Windows, including profile isolation, Windows file sharing, malformed UTF-16 input and the local test gateway. Dashboard chat can request compact observations within its bound session. Workspace control and operations requiring JSON stdin remain on the CLI and MCP surfaces.
+- Added named workspace registration, handoff and resume, compact observation and action results, bounded workflows with conditions and repeats, and parallel jobs in separate local sessions. The implementation lives in `agent-browser/cli/src/local/` with CLI, daemon, dashboard input and MCP integration points. The `tabs` profile adds the local tools and exposes page batches subject to the active tool profiles. The command and skill references describe these additions. See the [local change log](customizations/README.md) for the checks used during upstream merges.
+- The workflow and handoff design draws on [opencue/agenticbrowser](https://github.com/opencue/agenticbrowser) as a conceptual reference. These features use the existing Rust CLI and browser daemon. No source code, runtime, or assets from that project are bundled.
+- Refresh tab titles from responsive documents when listing Chromium tabs. The CLI and MCP server keep the cached title when a document cannot be read safely. In local headed Chromium, a newly discovered target with an empty URL stays in the background if the browser confirms it has no tab window.
+- Keep native file and folder actions available in local headed Chromium sessions that use the browser's download directory. The daemon subscribes to download events through a temporary empty context. It uses the browser's reported path for `wait --download` and moves the completed file for `download <selector> <path>`. Headless sessions and sessions with an explicit download directory keep the existing download overrides.
 - Reuse the default Chrome New Tab page when a locally launched Chromium instance has no other usable page. The browser's first `open <url>` navigates that tab instead of leaving it beside a newly created `about:blank` tab. Existing usable tabs keep their selection priority, and externally attached browsers keep their internal-page filtering.
 - Updated the Windows CLI, MCP server, Node launcher, dashboard, schemas, command documentation and bundled skill data from `4720bc3dd73f2c8f7c84f415adfa560330b924c4` to v0.45.0. The import includes the Firefox BiDi engine, Chromium frame and stale-reference fixes, form-action checks, dashboard input handling and incomplete-download cleanup. The launcher's package resolution, install tests and CI use the Windows build. The fork keeps its existing documentation site shell and excludes the upstream marketing homepage and its assets. Ladybird uses the upstream WebDriver platform layer that this fork omits. Safari, iOS, Unix sockets and removed platform packages stay outside the Windows build.
 - Completed the v0.45.0 source import with the previously untracked Firefox BiDi, pointer, forms and session-attach implementations, fixtures, documentation, dashboard input and install tests. The tab-binding test uses a Windows command that exits successfully. The unreachable-proxy test supplies an empty resolver result for its fixture hostname.
@@ -85,7 +97,7 @@ SOFTWARE.
 
 ## Bundled third-party assets
 
-`agent-browser` carries separate third-party license files for the axe-core script it embeds:
+`agent-browser` embeds axe-core v4.12.1, copyright © 2015–2026 Deque Systems, Inc. The [corresponding source code](https://github.com/dequelabs/axe-core/tree/v4.12.1) is available from Deque. The distribution includes both license files.
 
 - `agent-browser/cli/src/native/a11y/LICENSE-axe-core.txt`
 - `agent-browser/cli/src/native/a11y/LICENSE-axe-core-THIRD-PARTY.txt`

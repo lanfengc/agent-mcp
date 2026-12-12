@@ -10,7 +10,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::system::window::window_identity::WindowIdentityEvidence;
 use crate::system::window::window_ops::parse_handle;
-use crate::system::window::window_resolve::resolve_window_strict;
+use crate::system::window::window_resolve::resolve_background_window;
 
 use super::menu_pointer::MenuPointer;
 use super::mouse_background::{ensure_client_point, point_to_native};
@@ -84,7 +84,7 @@ impl MenuTarget {
         away_point: &Point,
         deadline: Deadline,
     ) -> Result<Self, AdapterError> {
-        let live = resolve_window_strict(window, deadline)?;
+        let live = resolve_background_window(window, deadline)?;
         if window.bounds.is_some() && window.bounds != live.bounds {
             return Err(stale(
                 "The window moved or resized after its client coordinates were observed",
@@ -125,6 +125,7 @@ impl MenuTarget {
         let evidence = WindowIdentityEvidence::from_info(self.root, window)
             .ok_or_else(|| stale("The menu window lacks process-instance evidence"))?;
         evidence.verify_stored()?;
+        crate::system::background::check_target(self.root)?;
         if client_size(self.root)? != self.root_size {
             return Err(stale("The menu root client area changed before dispatch"));
         }

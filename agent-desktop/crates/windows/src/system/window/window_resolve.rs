@@ -4,6 +4,15 @@ use super::window_enum::enumerate_top_level;
 use super::window_identity::{WindowIdentityEvidence, live_window_title};
 use super::window_ops::{is_foreground_window, parse_handle, passes_filter, window_state};
 
+pub(crate) fn resolve_background_window(
+    expected: &WindowInfo,
+    deadline: Deadline,
+) -> Result<WindowInfo, AdapterError> {
+    let live = resolve_window_strict(expected, deadline)?;
+    crate::system::background::check_target(parse_handle(&live.id))?;
+    Ok(live)
+}
+
 /// Resolves a live window by `WindowInfo.id`, corroborating pid and process
 /// generation against the handle's current owner (stored-evidence rule).
 pub(crate) fn resolve_window_strict(

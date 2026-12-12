@@ -29,6 +29,13 @@ pub(crate) fn guard(cmd_name: &str, safety: &SafetyPolicy) -> Option<ExitCode> {
     let started = Instant::now();
     let refused = match agent_desktop_windows::desktop_session() {
         DesktopSession::Interactive => return None,
+        DesktopSession::OtherSession { .. } if safety.background_only => AdapterError::new(
+            ErrorCode::PolicyDenied,
+            "Background-only mode cannot transfer its policy to another Windows session",
+        )
+        .with_suggestion("Run agent-desktop in the signed-in Windows session.")
+        .unsent()
+        .into(),
         DesktopSession::OtherSession { .. } => {
             match agent_desktop_windows::relaunch_in_active_session() {
                 Ok(code) => {

@@ -8,6 +8,7 @@ mod system;
 pub mod tree;
 
 pub use adapter::WindowsAdapter;
+pub use system::background::background_only;
 #[cfg(target_os = "windows")]
 pub use system::private_file::WindowsPrivateFile;
 #[cfg(target_os = "windows")]

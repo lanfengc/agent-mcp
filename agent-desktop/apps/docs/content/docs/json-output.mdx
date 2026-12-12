@@ -131,6 +131,22 @@ When a ref action returns `delivery_uncertain` with a post-action wait selector,
   </tbody>
 </table>
 
+### Typing details
+
+`type` echo-paces by default: it sends the text in chunks, reads the field back after each chunk, and reports `details.typing`.
+
+<table>
+  <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>chunks</code></td><td>Initial chunks sent (excluding tail retries).</td></tr>
+    <tr><td><code>confirmed_units</code></td><td>How much of the text the field confirmed, in UTF-16 code units.</td></tr>
+    <tr><td><code>echo</code></td><td><code>confirmed</code>, <code>contradicted</code>, <code>dropped</code>, or <code>unavailable</code>.</td></tr>
+    <tr><td><code>p50_echo_ms</code></td><td>The median echo latency in milliseconds across initial-send confirmations; omitted when no chunk confirmed on its initial send.</td></tr>
+  </tbody>
+</table>
+
+`confirmed` means the field echoed the text as sent. `contradicted` means it holds different text, as autocorrect, autocomplete, or an input-method rewrite produces; the command does not retype, and the result stays `delivered_unverified`. When a chunk leaves an observed prefix with a collapsed caret at its end, the command retypes the unmatched tail once. `dropped` means text was still missing after that retype: the command fails with `TEXT_DROPPED` (`delivered_unverified`), and its `details` carry `typing`, `confirmed_units` (the confirmed UTF-16 length) and `requested_units`; read the field first (late queued input can still land) and retype only what is still missing instead of repeating from the start. `unavailable` means echo readback was not used or the field could not be read back, as for a password, canvas, terminal, or one-shot semantic write; unreadable fields stay `delivered_unverified`, while one-shot semantic writes still run standard postcondition readback and can return `delivered_verified`. `--interval-ms` skips echo pacing and omits `details.typing`.
+
 ## OperationReport
 
 Thirteen commands return the adapter's own report as `data`: `mouse-click`, `mouse-move`, `mouse-wheel`, `hover`, `drag`, `clipboard-set`, `clipboard-clear`, `close-app`, `move-window`, `resize-window`, `minimize`, `maximize`, and `restore`. The report is the action result fields (`action`, `disposition`, and `steps`, `post_state`, `surfaces`, or `details` when present) plus a `target`. The command then adds the echoed request fields, such as `from` and `to` for `drag`, without overwriting any field the report already has.
@@ -236,7 +252,8 @@ Check `version` before you parse. Apply the migrations below when your parser su
     <tr><td>2.3</td><td><code>launch</code> returns <code>app</code>, <code>pid</code>, <code>process_instance</code>, and an optional <code>window</code> instead of a bare window object. An application that shows no window is <code>ok: true</code> with <code>window</code> omitted, not <code>WINDOW_NOT_FOUND</code>.</td></tr>
     <tr><td>2.4</td><td>Stateful ref actions (<code>set-value</code>, <code>type</code>, <code>clear</code>, <code>check</code>, <code>uncheck</code>, <code>toggle</code>, <code>expand</code>, <code>collapse</code>) read the state back after one delivery attempt and reject an observed contradiction. A readback failure keeps the adapter's code and adds <code>details.kind: "post_action_verification"</code>. Missing evidence stays a successful <code>delivered_unverified</code> with <code>details.verification_scope: "unavailable"</code>.</td></tr>
     <tr><td>2.5</td><td>Breaking for the thirteen <a href="#operationreport">OperationReport</a> commands. The success flags <code>clicked</code>, <code>moved</code>, <code>scrolled</code>, <code>hovered</code>, <code>dragged</code>, <code>resized</code>, <code>minimized</code>, <code>maximized</code>, <code>restored</code>, <code>closed</code>, <code>cleared</code>, <code>requested</code> (<code>close-app</code>), and the inner <code>ok</code> of <code>clipboard-set</code> are removed. <code>data</code> is the adapter's report with <code>disposition</code>, <code>steps</code>, and <code>target</code>.</td></tr>
-    <tr><td>2.6</td><td>A ref resolves only when a complete window read proved its role and stable fields unique at capture and exactly one live element matches now. An identity that was not unique at capture fails with <code>details.kind: "identity_not_unique"</code>; a twin that appears later fails with <code>details.kind: "saved_ref_ambiguous"</code>. A snapshot that could not prove identity can include <code>data.identity_unproven</code>.</td></tr>
+    <tr><td>2.6</td><td>A ref resolves only when a complete window read proved its role and stable fields unique at capture and exactly one live element matches now. An identity that was not unique at capture fails with <code>details.kind: "identity_not_unique"</code>, and an identity that could not be proved fails with <code>details.kind: "identity_unproven"</code>; a twin that appears later fails with <code>details.kind: "saved_ref_ambiguous"</code>. A snapshot that could not prove identity can include <code>data.identity_unproven</code>.</td></tr>
+    <tr><td>2.7</td><td><code>launch</code>, <code>open-system-surface</code>, <code>focus-window</code>, and notification dismissal report <code>data.disposition</code>. A <code>launch</code> payload from an earlier version has no disposition. An incomplete locator reports the cause in <code>details.cause</code>. Headless <code>press</code> requires <code>--app</code> or <code>--window-id</code>. Unscoped headless input returns <code>POLICY_DENIED</code> with <code>details.effect: "focus_steal"</code> before sending input.</td></tr>
   </tbody>
 </table>
 

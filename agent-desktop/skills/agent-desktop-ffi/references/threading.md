@@ -30,7 +30,7 @@ observe-then-act ordering must wait for the snapshot result before dispatching
 the action.
 
 Desktop mutations take a process-independent lock: a token-derived lock file
-under the user's state root. CLI and FFI builds therefore serialize mutations across
+in the per-user directory under `C:\ProgramData\agent-desktop`. CLI and FFI builds therefore serialize mutations across
 threads, processes and different `AGENT_DESKTOP_HOME` values for the same user. The lock is
 command-scoped, not transaction-scoped: another actor may change the UI between
 an observation and a later action, or between two separate actions.

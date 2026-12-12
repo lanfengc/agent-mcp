@@ -7,6 +7,7 @@ use super::discovery::discover_cdp_url;
 pub struct ChromeProcess {
     child: Child,
     pub ws_url: String,
+    pub(crate) startup_tab_url: Option<String>,
     temp_user_data_dir: Option<PathBuf>,
 }
 
@@ -430,7 +431,10 @@ fn local_hostname() -> Option<String> {
     Some(name.to_string_lossy().into_owned())
 }
 
-pub fn launch_chrome(options: &LaunchOptions) -> Result<ChromeProcess, String> {
+pub fn launch_chrome(
+    options: &LaunchOptions,
+    for_tab: Option<bool>,
+) -> Result<ChromeProcess, String> {
     let chrome_path = match &options.executable_path {
         Some(p) => PathBuf::from(p),
         None => find_chrome().ok_or_else(|| {
@@ -481,7 +485,7 @@ pub fn launch_chrome(options: &LaunchOptions) -> Result<ChromeProcess, String> {
     let mut last_err = String::new();
 
     for attempt in 1..=max_attempts {
-        match try_launch_chrome(&chrome_path, effective_options) {
+        match try_launch_chrome(&chrome_path, effective_options, for_tab) {
             Ok(mut process) => {
                 // Transfer profile temp dir ownership to ChromeProcess for cleanup on Drop.
                 // The try_launch_chrome temp_user_data_dir is None here because we set profile
@@ -516,12 +520,23 @@ pub fn launch_chrome(options: &LaunchOptions) -> Result<ChromeProcess, String> {
     Err(last_err)
 }
 
-fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<ChromeProcess, String> {
+fn try_launch_chrome(
+    chrome_path: &Path,
+    options: &LaunchOptions,
+    for_tab: Option<bool>,
+) -> Result<ChromeProcess, String> {
     let ChromeArgs {
-        args,
+        mut args,
         user_data_dir,
         temp_user_data_dir,
     } = build_chrome_args(options)?;
+    // Identify the launch-requested page without classifying user tabs by title
+    // or by their browser's new-tab URL.
+    let startup_tab_url =
+        for_tab.map(|_| format!("data:text/plain,agent-browser-{}", uuid::Uuid::new_v4()));
+    if let Some(url) = &startup_tab_url {
+        args.push(url.clone());
+    }
 
     // Mitigate stale DevToolsActivePort risk (e.g., previous crash left it behind).
     // Puppeteer does similar cleanup before spawning.
@@ -533,7 +548,12 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
         }
     };
 
-    let spawned = Child::spawn(chrome_path, &args, options.effectively_headless());
+    let spawned = Child::spawn_with_activation(
+        chrome_path,
+        &args,
+        options.effectively_headless(),
+        for_tab != Some(true),
+    );
     let mut child = spawned.map_err(|e| {
         cleanup_temp_dir(&temp_user_data_dir);
         format!("Failed to launch Chrome at {:?}: {}", chrome_path, e)
@@ -583,6 +603,7 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
     Ok(ChromeProcess {
         child,
         ws_url,
+        startup_tab_url,
         temp_user_data_dir,
     })
 }
@@ -1817,6 +1838,7 @@ mod tests {
             let _process = ChromeProcess {
                 child,
                 ws_url: String::new(),
+                startup_tab_url: None,
                 temp_user_data_dir: Some(dir.clone()),
             };
             // _process dropped here

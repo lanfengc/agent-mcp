@@ -7,11 +7,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{AdapterError, DeliverySemantics, ErrorCode, Point, Rect, WindowInfo};
 
+#[path = "capture_frame.rs"]
+mod frame;
+use frame::CaptureFrame;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct CaptureToken {
     pub(crate) window_id: String,
     pub(crate) process_instance: String,
-    pub(crate) window_bounds: Rect,
+    #[serde(flatten)]
+    pub(crate) frame: CaptureFrame,
     pub(crate) capture_bounds: Rect,
     pub(crate) image_width: u32,
     pub(crate) image_height: u32,
@@ -31,7 +36,10 @@ impl CaptureToken {
         let token = Self {
             window_id: window.id.clone(),
             process_instance: window.process_instance.clone().unwrap_or_default(),
-            window_bounds,
+            frame: CaptureFrame {
+                window_bounds,
+                window_dpi: None,
+            },
             capture_bounds,
             image_width,
             image_height,
@@ -92,7 +100,7 @@ impl CaptureToken {
         if self.image_width == 0 || self.image_height == 0 {
             return Err(invalid_capture("The capture image has no area"));
         }
-        for bounds in [self.window_bounds, self.capture_bounds] {
+        for bounds in [self.frame.window_bounds, self.capture_bounds] {
             bounds.validate()?;
             if bounds.width <= 0.0 || bounds.height <= 0.0 {
                 return Err(invalid_capture("The capture has zero-area bounds"));

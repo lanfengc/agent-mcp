@@ -193,20 +193,9 @@ pub(super) fn mouse_click(
     adapter: &dyn PlatformAdapter,
     context: &CommandContext,
 ) -> Result<Value, AppError> {
-    let (x, y) = parse_xy(&args.xy)?;
-    if args.background.background || args.background.window_id.is_some() {
+    let (x, y, window_id) = args.resolved_point()?;
+    if window_id.is_none() && args.background.window_id.is_some() {
         return background_click(args, x, y, adapter);
-    }
-    let orphaned_background_flag = args.background.client
-        || args.background.capture_id.is_some()
-        || args.background.restore_minimized
-        || args.background.cursor_fallback
-        || args.background.semantic;
-    if orphaned_background_flag {
-        return Err(AppError::invalid_input_with_suggestion(
-            "Background click options require --window-id",
-            "Pass the target window id from list-windows.",
-        ));
     }
     mouse_click_command::execute(
         mouse_click_command::MouseClickArgs {
@@ -215,6 +204,7 @@ pub(super) fn mouse_click(
             button: parse_mouse_button(&args.button)?,
             count: args.count,
             modifiers: parse_modifiers(&args.modifiers)?,
+            window_id,
         },
         adapter,
         context,

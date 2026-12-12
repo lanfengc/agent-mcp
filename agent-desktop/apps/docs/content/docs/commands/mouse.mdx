@@ -4,7 +4,7 @@ navTitle: Mouse
 description: Reference for mouse commands, including Windows background hover, movement and clicks. Moving the system cursor requires --headed.
 ---
 
-On Windows, `hover`, `mouse-move` and `mouse-click` accept `--window-id` to send messages to a background window. Commands that move the system cursor require the global `--headed` flag. A headless request to move the system cursor returns the following error.
+Use `--window-id` to direct `hover`, `drag`, `mouse-move`, `mouse-click`, or `mouse-wheel` to one window. `mouse-click --window-xy` uses accessibility, while `mouse-click --xy` with a window ID sends Windows messages. Commands that move the system cursor require the global `--headed` flag. A headless request to move the system cursor returns the following error.
 
 ```json
 {
@@ -121,10 +121,13 @@ The headed form moves the system cursor and returns the same report as `hover`.
 
 ## mouse-click
 
-On Windows, specifying `--window-id` selects a background click. Use `--capture-id` for image pixels, `--client` for client-area pixels, or plain `--xy` for screen coordinates. The cursor and focus stay where they are unless you add `--cursor-fallback` or `--restore-minimized`.
+Use `--window-id` with `--xy` to send a background click as Windows messages. Use `--window-id` with `--window-xy` for a window-relative accessibility click. With the message route, add `--capture-id` for image pixels or `--client` for client-area pixels. Plain `--xy` uses screen coordinates. The cursor and focus stay where they are unless you add `--cursor-fallback` or `--restore-minimized`.
+
+In [background-only mode](/desktop/configuration#background-only-mode), choose either window-targeted route. The policy refuses `--cursor-fallback` and `--restore-minimized`.
 
 ```bash
 agent-desktop --headed mouse-click --xy 500,300 [--button left|right|middle] [--count N] [--modifiers NAME]...
+agent-desktop mouse-click --window-id ID --window-xy 120,48
 agent-desktop mouse-click --background --window-id ID --xy X,Y [--button left|right|middle] [--count N] [--restore-minimized] [--cursor-fallback] [--semantic]
 agent-desktop mouse-click --background --window-id ID --capture-id CAPTURE_ID --xy PX,PY [--button left|right|middle] [--count N] [--restore-minimized] [--cursor-fallback] [--semantic]
 ```
@@ -134,12 +137,13 @@ agent-desktop mouse-click --background --window-id ID --capture-id CAPTURE_ID --
     <tr><th>Flag</th><th>Default</th><th>Meaning</th></tr>
   </thead>
   <tbody>
-    <tr><td><code>--xy X,Y</code></td><td>required</td><td>Screen pixels by default, image pixels with <code>--capture-id</code>, or client-area pixels with <code>--client</code>.</td></tr>
+    <tr><td><code>--xy X,Y</code></td><td>required without <code>--window-xy</code></td><td>Screen pixels by default, image pixels with <code>--capture-id</code>, or client-area pixels with <code>--client</code>.</td></tr>
+    <tr><td><code>--window-xy X,Y</code></td><td>none</td><td>Physical pixels from the top-left of the whole window. Requires <code>--window-id</code>. Use this flag on its own as the coordinate selector, without <code>--xy</code> or the background message options.</td></tr>
     <tr><td><code>--button</code></td><td><code>left</code></td><td><code>left</code>, <code>right</code>, or <code>middle</code>.</td></tr>
     <tr><td><code>--count N</code></td><td><code>1</code></td><td>Clicks, 1 to 100. Use 2 for a double click and 3 for a triple click. With <code>--background</code>, each click is posted on its own, 100 ms apart, and no double-click message is sent.</td></tr>
-    <tr><td><code>--modifiers NAME</code></td><td>none</td><td>A modifier held during the click: <code>shift</code>, <code>meta</code>, <code>ctrl</code>, <code>alt</code>. Repeat the flag for several. Rejected with <code>--background</code>.</td></tr>
+    <tr><td><code>--modifiers NAME</code></td><td>none</td><td>A modifier held during the click: <code>shift</code>, <code>meta</code>, <code>ctrl</code>, <code>alt</code>, or a side-specific modifier such as <code>lwin</code>, <code>ralt</code>, <code>lctrl</code>, or <code>rshift</code>. Repeat the flag for several. Modifiers require a headed screen click.</td></tr>
     <tr><td><code>--background</code></td><td>off</td><td>Post the click to <code>--window-id</code> as window messages. Windows only. Needs no <code>--headed</code>. The cursor and focus stay put unless <code>--cursor-fallback</code> or <code>--restore-minimized</code> is added.</td></tr>
-    <tr><td><code>--window-id ID</code></td><td>none</td><td>Target window from <code>list-windows</code>. Specifying it selects background delivery.</td></tr>
+    <tr><td><code>--window-id ID</code></td><td>none</td><td>Target window from <code>list-windows</code>. Select <code>--xy</code> for window messages or <code>--window-xy</code> for an accessibility click.</td></tr>
     <tr><td><code>--client</code></td><td>off</td><td>Measure pixels from the top-left of the target window’s client area. Use either client pixels or a screenshot capture id.</td></tr>
     <tr><td><code>--capture-id ID</code></td><td>none</td><td>A <code>capture_id</code> from <code>screenshot --window-id</code>; makes <code>--xy</code> image pixels. Requires <code>--window-id</code>.</td></tr>
     <tr><td><code>--restore-minimized</code></td><td>off</td><td>With <code>--background</code>, restore a minimized target for the click, then minimize it again. The window is shown, and can take focus, while it is restored.</td></tr>
@@ -168,6 +172,8 @@ agent-desktop mouse-click --background --window-id ID --capture-id CAPTURE_ID --
 
 `target.point` is where the click was dispatched; it does not prove which app received it. Before you click at bounds read from a snapshot, check `get --property bounds` and its `live` flag.
 
+### Window messages
+
 With `--background`, the click goes to the window, or to the child control under the point, as `WM_MOUSEMOVE`, a button-down message, and a button-up message. `--count N` repeats that sequence 100 ms apart. No double-click message is posted, so a control that acts only on that message may not react. The disposition is `delivered_unverified`: the messages were accepted, not proven to have changed the app, so verify from fresh state.
 
 `data.space` identifies screen, image or client coordinates. Screen and image input return `screen_x` and `screen_y`. Client input returns `client_x` and `client_y`. Image input also returns `capture_id`, `image_x` and `image_y`. The delivery fields are in `data.details`.
@@ -190,12 +196,20 @@ With `--background`, the click goes to the window, or to the child control under
 
 A background click is refused before anything is sent in these cases:
 
-- `STALE_REF` with `details.kind: "stale_capture"` and a `details.reason`: the capture belongs to another window, the window moved or resized since the capture, its process instance changed, or the capture is older than the capture-age limit. The limit is 10 seconds; set `AGENT_DESKTOP_MAX_CAPTURE_AGE_MS` to a larger millisecond value when a vision round-trip is slower.
+- `STALE_REF` with `details.kind` set to `"stale_capture"` means the capture expired or the window, process, bounds, or display scaling changed. Take a new screenshot of the target. The default age limit is 10 seconds. Set `AGENT_DESKTOP_MAX_CAPTURE_AGE_MS` in milliseconds for a slower vision round-trip.
 - `INVALID_ARGS`: the window is minimized and `--restore-minimized` is absent, the point is outside the client area or outside the captured image, the `capture_id` cannot be decoded, `--semantic` is combined with a right or middle button, or `--modifiers` is present.
 - `WINDOW_NOT_FOUND`: no window has that id.
 - `PERM_DENIED` with `details.win32_error`: the target refused the message, as a window at a higher integrity level does.
 
 Some frameworks ignore posted messages. A classic Win32 button was verified to click while its window was unfocused and the cursor was elsewhere. A WinForms control checks the physical cursor position and async key state, so a posted click and `--cursor-fallback` do nothing; `--semantic` invokes it. Use a ref action when the control has one, and verify every background click.
+
+### Window-relative accessibility click
+
+`--window-xy` measures physical pixels from the top-left of the rectangle in `list-windows`. The command reads that window's live bounds and uses the same accessibility action as `click REF` on the element found at the point. For example, clicking a list item selects it. The pointer stays in place. Windows accepts a single left click without modifiers.
+
+Use this form headless for actions that preserve the foreground. A target that would open a menu or dialog requires `--headed` and returns `POLICY_DENIED` without it. The point must be inside the named window. If the bounds change before delivery, the command returns `STALE_REF`. If no element at the point supports the action, it returns `ACTION_NOT_SUPPORTED`. Use the window-message route for controls that handle Windows input messages.
+
+The result includes `window_id`, `window_x`, `window_y`, and `count`. Verify a `delivered_unverified` result with a fresh `snapshot` or `get`. To use the window-relative coordinates in a [batch](/desktop/commands/batch), pass `window_id` and `window_xy` in `args`.
 
 ## mouse-down
 
@@ -205,11 +219,11 @@ Reserved name for pressing and holding a button. It never sends input.
 agent-desktop --headed mouse-down --xy 500,300 [--button NAME] [--modifiers NAME]...
 ```
 
-The first failing check decides the error: a bad argument is `INVALID_ARGS`; headless is `POLICY_DENIED` (`not_delivered`); with `--headed`, the command ends in `ACTION_NOT_SUPPORTED`, `mouse-down is unavailable in stateless mode`, with a disposition of `unknown` and no event sent. Use [`mouse-click`](#mouse-click) or [`drag`](#drag).
+`mouse-down` always ends in `ACTION_NOT_SUPPORTED`, `mouse-down is unavailable in stateless mode`, with a disposition of `not_delivered` and no event sent. The refusal comes before any headed or session check, so `--headed` does not change it and the suggestion does not point to it. A bad argument is still `INVALID_ARGS`. Use [`mouse-click`](#mouse-click) or [`drag`](#drag).
 
 ## mouse-up
 
-Reserved name for releasing a held button. It fails closed through the same checks as [`mouse-down`](#mouse-down).
+Reserved name for releasing a held button. It fails closed the same way as [`mouse-down`](#mouse-down).
 
 ```bash
 agent-desktop --headed mouse-up --xy 500,300

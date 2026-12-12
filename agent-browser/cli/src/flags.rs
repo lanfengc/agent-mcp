@@ -72,6 +72,7 @@ pub fn command_runs_browser(args: &[String]) -> bool {
                 | "plugins"
                 | "mcp"
                 | "session"
+                | "workspace"
         )
     )
 }

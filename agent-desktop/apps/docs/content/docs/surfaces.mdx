@@ -22,7 +22,7 @@ Open Notepad's File menu first. The next sections show the results.
     <tr><th>Group</th><th>Kinds</th></tr>
   </thead>
   <tbody>
-    <tr><td>The app or window and its layers</td><td><code>window</code>, <code>focused</code>, <code>menu</code>, <code>sheet</code></td></tr>
+    <tr><td>The app or window and its layers</td><td><code>window</code>, <code>focused</code>, <code>menu</code>, <code>sheet</code>, <code>popover</code></td></tr>
     <tr><td>OS shell</td><td><code>start-menu</code>, <code>taskbar</code>, <code>system-tray</code>, <code>system-tray-overflow</code>, <code>action-center</code></td></tr>
   </tbody>
 </table>
@@ -110,7 +110,8 @@ To reach one item, `find --surface` is cheaper than a dump:
 
 How agent-desktop selects an owner depends on the kind:
 
-- `sheet`: the app's accessible windows in order, focused first and then visible, and the first that presents one wins. With no `--app`, the frontmost process.
+- `sheet` and `popover`: the app's accessible windows in order, focused first and then visible, and the first that presents one wins. With no `--app`, the frontmost process.
+- Some popovers have their own window ID and are absent from `list-windows`. Use the ID from `list-surfaces` with `--app` and `--window-id` to select one. If several popovers match, the read returns `AMBIGUOUS_TARGET` and lists their IDs.
 - `menu` and `focused` are window-owned, so any app window identifies the process, and several open windows are not ambiguous.
 - A shell kind needs no `--app`, because no application owns it.
 - For window-owned surfaces, `--window-id` pins the read to that window.
@@ -151,15 +152,15 @@ agent-desktop list-surfaces --app notepad.exe
 }
 ```
 
-`list-surfaces` returns the overlays an app presents now, which are the kinds `snapshot --surface` accepts for it. Shell surfaces belong to the OS and never appear here. An entry can carry `"unclassified": ["sheet"]` or `["menu"]` when the check could not read that window, often because the app was busy. Treat the missing entry as unknown, not absent.
+`list-surfaces` returns the open menus and overlays for the selected application instance. Pass `--window-id` to scope the read when several instances share a name. Shell surfaces belong to the OS and never appear here. An entry can carry `"unclassified": ["sheet"]`, `["menu"]`, or `["popover"]` when the check could not read that window, often because the app was busy. Treat the missing entry as unknown, not absent.
 
 ## Open an OS shell surface
 
 `open-system-surface` raises a shell surface. It returns the window the surface presents, in the `w-<id>` form that `list-windows` uses:
 
 ```bash
-agent-desktop --headed open-system-surface --surface action-center
-agent-desktop snapshot --surface action-center -i --compact
+agent-desktop --headed open-system-surface --surface notification-center
+agent-desktop snapshot --surface notification-center -i --compact
 ```
 
 It takes the foreground, so headless mode refuses it with `POLICY_DENIED`; pass `--headed` (see [Headed mode](/desktop/guides/headed-mode)). An already-present surface returns without being raised again. A kind this build does not expose returns `INVALID_ARGS` with the kinds to use instead. Which kinds open is on the [Windows page](/desktop/platforms/windows#surfaces).

@@ -35,6 +35,7 @@ mod imp {
     use crate::actions::toggle_state::{ToggleGoal, toggle_steps};
     use crate::actions::value_write::{clear_steps, set_value_steps};
     use crate::tree::element::uia_element;
+    use crate::tree::hit_test::corroborate::element_root_hwnd;
     use crate::tree::live_read::corroborate_verified_process;
 
     pub(crate) fn execute_action_impl(
@@ -49,6 +50,17 @@ mod imp {
         let element = uia_element(handle)?;
         deadline.ensure_remaining()?;
         corroborate_verified_process(element)?;
+        if crate::system::background::background_only()? {
+            let walker = crate::tree::automation::automation_client()?
+                .get_raw_view_walker()
+                .map_err(|_| {
+                    AdapterError::new(ErrorCode::ActionFailed, "No UI Automation tree walker")
+                        .unsent()
+                })?;
+            let root = element_root_hwnd(element, &walker, deadline)
+                .map_err(|_| AdapterError::timeout("Window ancestry read expired").unsent())?;
+            crate::system::background::ensure_available(root.unwrap_or_default() as _)?;
+        }
         match &request.action {
             Action::Click => {
                 let steps = click_steps(element, request.policy, deadline)?;
@@ -57,8 +69,10 @@ mod imp {
             Action::SetFocus => focus_element(element, &request, deadline),
             Action::ScrollTo => execute_scroll_to(handle, request.policy, lease),
             Action::TypeText(text) => {
-                let steps = type_text_steps(element, text, request.policy, deadline)?;
-                Ok(ActionResult::from_execution(&request.action, steps))
+                let execution =
+                    type_text_steps(element, text, request.policy, request.typing_mode, deadline)?;
+                let result = ActionResult::from_execution(&request.action, execution.steps);
+                execution.typing.apply(result)
             }
             Action::PressKey(combo) => {
                 let steps = press_key_element_steps(element, combo, request.policy, deadline)?;

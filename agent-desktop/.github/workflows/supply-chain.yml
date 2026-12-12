@@ -9,8 +9,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: supply-chain-${{ github.ref }}
-  cancel-in-progress: true
+  group: supply-chain-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 
@@ -41,18 +41,23 @@ jobs:
         run: node scripts/check-npm-package.js
 
       - name: Cargo dependency policy
+        shell: pwsh
         env:
           CARGO_DENY_VERSION: 0.20.2
-          CARGO_DENY_SHA256: 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
+          CARGO_DENY_SHA256: 975a22143262fd27476d19ee00c7af67978426e40e1dee94eed6bbade1cf87dc
         run: |
-          set -euo pipefail
-          archive="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
-          curl -fsSL -o "$RUNNER_TEMP/$archive" \
-            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${archive}"
-          echo "${CARGO_DENY_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --status
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
-          mv "$RUNNER_TEMP/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl/cargo-deny" "$RUNNER_TEMP/cargo-deny"
-          "$RUNNER_TEMP/cargo-deny" --locked check advisories licenses bans sources
+          $package = "cargo-deny-${env:CARGO_DENY_VERSION}-x86_64-pc-windows-msvc"
+          $archive = Join-Path $env:RUNNER_TEMP "$package.tar.gz"
+          Invoke-WebRequest -Uri "https://github.com/EmbarkStudios/cargo-deny/releases/download/${env:CARGO_DENY_VERSION}/$package.tar.gz" -OutFile $archive
+          $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+          if ($digest -ine $env:CARGO_DENY_SHA256) {
+            throw "$package.tar.gz SHA-256 digest $digest does not match the pinned value"
+          }
+          tar.exe -xzf $archive -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cargoDeny = Join-Path $env:RUNNER_TEMP "$package/cargo-deny.exe"
+          & $cargoDeny --locked check advisories licenses bans sources
+          exit $LASTEXITCODE
 
       - name: Secret and privacy scan
         shell: pwsh

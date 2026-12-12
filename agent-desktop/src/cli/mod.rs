@@ -95,9 +95,7 @@ pub(crate) enum Commands {
     Drag(DragCliArgs),
     #[command(about = "Move cursor in headed mode, or post a background move to --window-id")]
     MouseMove(MouseMoveArgs),
-    #[command(
-        about = "Click at coordinates (requires --headed), or post a background click to --window-id"
-    )]
+    #[command(about = "Click at screen coordinates or send a background click to --window-id")]
     MouseClick(MouseClickArgs),
     #[command(
         about = "Press mouse button at coordinates (fails closed in stateless mode; use mouse-click or drag)"
@@ -133,15 +131,15 @@ pub(crate) enum Commands {
     Minimize(AppRefArgs),
     #[command(about = "Maximize or zoom application window")]
     Maximize(AppRefArgs),
-    #[command(about = "Restore minimized or maximized window")]
+    #[command(
+        about = "Restore a window. Background-only mode requires --window-id and requests no activation"
+    )]
     Restore(AppRefArgs),
     #[command(about = "List accessibility surfaces for an app (window, menu, sheet ...)")]
     ListSurfaces(ListSurfacesArgs),
-    #[command(
-        about = "Open a shell surface (start-menu, taskbar, dock, menu-bar-extras ...) and return the window it presents, if any"
-    )]
+    #[command(about = "Open a Windows shell surface and return the window it presents, if any")]
     OpenSystemSurface(OpenSystemSurfaceArgs),
-    #[command(about = "List notifications from Notification Center")]
+    #[command(about = "List notifications from Action Center")]
     ListNotifications(ListNotificationsCliArgs),
     #[command(about = "Dismiss a notification by index")]
     DismissNotification(DismissNotificationCliArgs),

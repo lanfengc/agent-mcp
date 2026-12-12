@@ -36,8 +36,8 @@ use windows_sys::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess, GetExitCodeProcess,
     InitializeProcThreadAttributeList, UpdateProcThreadAttribute, WaitForSingleObject,
     EXTENDED_STARTUPINFO_PRESENT, INFINITE, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
-    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, STARTF_USESTDHANDLES,
-    STARTUPINFOEXW,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, STARTF_USESHOWWINDOW,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
 
 /// Windows equivalent of the small `std::process::Child` surface Chrome uses.
@@ -61,6 +61,15 @@ impl Drop for Desktop {
 
 impl Child {
     pub fn spawn(program: &Path, args: &[String], headless: bool) -> io::Result<Self> {
+        Self::spawn_with_activation(program, args, headless, true)
+    }
+
+    pub fn spawn_with_activation(
+        program: &Path,
+        args: &[String],
+        headless: bool,
+        activate: bool,
+    ) -> io::Result<Self> {
         // Resolve relative paths without relying on CreateProcess's executable
         // search rules. Chrome discovery and --executable-path supply a path.
         let program = std::fs::canonicalize(program)?;
@@ -131,6 +140,11 @@ impl Child {
         let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
         startup.StartupInfo.cb = size_of_val(&startup) as u32;
         startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        if !headless && !activate {
+            const SW_SHOWNOACTIVATE: u16 = 4;
+            startup.StartupInfo.dwFlags |= STARTF_USESHOWWINDOW;
+            startup.StartupInfo.wShowWindow = SW_SHOWNOACTIVATE;
+        }
         startup.StartupInfo.hStdInput = raw(&null_handle);
         startup.StartupInfo.hStdOutput = raw(&null_handle);
         startup.StartupInfo.hStdError = raw(&stderr_handle);

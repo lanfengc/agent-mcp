@@ -19,6 +19,7 @@ const TREE_TIMEOUT: Duration = Duration::from_secs(1);
 pub async fn tab_new(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let url = cmd.get("url").and_then(Value::as_str);
     let label = cmd.get("label").and_then(Value::as_str);
+    let background = cmd["background"] == true;
     if let Some(label) = label {
         validate_tab_label(session(state)?, label)?;
     }
@@ -31,8 +32,12 @@ pub async fn tab_new(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
         .contexts
         .user_context(ff.contexts.active())
         .map(str::to_string);
-    let (context, tab_id) = create_tab(ff, "tab", user_context.as_deref()).await?;
-    activate(state, &context).await?;
+    let (context, tab_id) = create_tab(ff, "tab", user_context.as_deref(), background).await?;
+    if background {
+        select_for_commands(state, &context).await?;
+    } else {
+        activate(state, &context).await?;
+    }
     if let Some(label) = label {
         session(state)?.contexts.set_label(&context, label);
     }
@@ -74,8 +79,12 @@ async fn create_tab(
     ff: &mut FirefoxSession,
     kind: &str,
     user_context: Option<&str>,
+    background: bool,
 ) -> Result<(String, u32), String> {
     let mut info = json!({"type": kind});
+    if background {
+        info["background"] = json!(true);
+    }
     if let Some(user_context) = user_context {
         info["userContext"] = json!(user_context);
     }
@@ -119,11 +128,15 @@ fn validate_tab_label(ff: &FirefoxSession, label: &str) -> Result<(), String> {
 /// Makes `context` the active tab, drops the page state that belonged to the old one, and replays
 /// the stored emulation, so every switch reaches it through this one path.
 async fn activate(state: &mut DaemonState, context: &str) -> Result<(), String> {
-    let ff = session(state)?;
-    ff.bidi
+    session(state)?
+        .bidi
         .send("browsingContext.activate", json!({"context": context}))
         .await?;
-    ff.contexts.activate(context);
+    select_for_commands(state, context).await
+}
+
+async fn select_for_commands(state: &mut DaemonState, context: &str) -> Result<(), String> {
+    session(state)?.contexts.activate(context);
     reset_page(state);
     emulation::apply_to_context(session(state)?, context).await
 }
@@ -315,7 +328,7 @@ pub async fn window_new(cmd: &Value, state: &mut DaemonState) -> Result<Value, S
         .to_string();
     let ff = session(state)?;
     ff.contexts.own_user_context(&user_context);
-    let created = create_tab(ff, "window", Some(&user_context)).await;
+    let created = create_tab(ff, "window", Some(&user_context), false).await;
     if created.is_err() {
         ff.release_unused_user_contexts().await;
     }

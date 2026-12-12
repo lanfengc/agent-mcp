@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use serde_json::{json, Value};
 use std::process::Command;
 use tempfile::TempDir;
@@ -17,17 +15,10 @@ fn mcp_batch_rejects_invalid_commands() {
     command
         .env_clear()
         .envs(
-            ["SystemRoot", "windir", "TEMP", "TMP"]
+            ["SystemRoot", "WINDIR", "TEMP", "TMP", "PATH"]
                 .into_iter()
-                .filter(|_| cfg!(windows))
                 .filter_map(|key| std::env::var_os(key).map(|value| (key, value))),
         )
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .env(
-            "SystemRoot",
-            std::env::var_os("SystemRoot").unwrap_or_default(),
-        )
-        .env("WINDIR", std::env::var_os("WINDIR").unwrap_or_default())
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())
         .env("AGENT_BROWSER_SOCKET_DIR", home.path().join("sockets"))

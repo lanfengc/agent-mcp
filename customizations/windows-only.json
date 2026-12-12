@@ -1,0 +1,36 @@
+{
+  "agent-browser": [
+    "packages/@agent-browser/cli-darwin-arm64/",
+    "packages/@agent-browser/cli-darwin-x64/",
+    "packages/@agent-browser/cli-linux-arm64-gnu/",
+    "packages/@agent-browser/cli-linux-x64-gnu/",
+    "packages/@agent-browser/cli-linux-arm64-musl/",
+    "packages/@agent-browser/cli-linux-x64-musl/",
+    "docs/content/docs/ios.mdx"
+  ],
+  "agent-desktop": [
+    "crates/linux/",
+    "crates/macos/",
+    "probes/linux/",
+    "probes/macos/",
+    "providers/macos/",
+    "tests/e2e-linux/",
+    "tests/e2e-macos/",
+    "tests/linux-dist/",
+    "skills/agent-desktop-linux/",
+    "skills/agent-desktop-macos/",
+    ".github/workflows/linux-e2e.yml",
+    "tests/npm/linux-archive-contents.test.js",
+    "apps/docs/content/docs/platforms/linux.mdx",
+    "apps/docs/content/docs/platforms/macos.mdx",
+    "docs/solutions/runtime-errors/2026-09-20-shared-clipping-state.md",
+    "docs/solutions/runtime-errors/2026-09-20-xcode-empty-search-value.md",
+    "docs/solutions/runtime-errors/2026-09-20-xcode-project-disclosure.md",
+    "docs/solutions/runtime-errors/chromium-readable-tree-with-inactive-ax-actions.md",
+    "docs/solutions/runtime-errors/a-gnome-shell-surface-can-pass-every-adapter-test-and-still-get-no-ref.md",
+    "docs/solutions/runtime-errors/a-wait-for-closed-right-after-the-opener-is-satisfied-falsely.md",
+    "docs/solutions/runtime-errors/an-atspi-error-name-is-not-proof-an-object-is-gone.md",
+    "docs/solutions/runtime-errors/an-atspi-write-that-returns-success-has-not-changed-anything.md",
+    "scripts/perf_ab_probe_test.py"
+  ]
+}

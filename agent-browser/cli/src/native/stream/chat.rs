@@ -398,6 +398,7 @@ const ALLOWED_COMMANDS: &[&str] = &[
     "screenshot",
     "pdf",
     "snapshot",
+    "fast-observe",
     "eval",
     "close",
     "quit",
@@ -1075,10 +1076,30 @@ mod tests {
     }
 
     #[test]
+    fn chat_preserves_session_ownership_and_has_no_workflow_stdin() {
+        for command in [
+            "workspace resume",
+            "workspace handoff",
+            "workflow run",
+            "fast-act",
+        ] {
+            assert!(chat_command_args("bound", command).is_err(), "{command}");
+        }
+        assert_eq!(
+            chat_command_args("bound", "fast-observe --full").unwrap(),
+            ["--session", "bound", "fast-observe", "--full"]
+        );
+    }
+
+    #[test]
     fn chat_allows_every_browser_command() {
         // `confirm` and `deny` are the human's answer to a confirmation, so the
         // chat model never runs them.
         const MANAGEMENT: &[&str] = &[
+            // A chat cannot manage workspace ownership or provide JSON stdin.
+            "workspace",
+            "workflow",
+            "fast-act",
             "chat",
             "confirm",
             "deny",

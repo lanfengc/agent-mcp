@@ -15,6 +15,10 @@ struct Clicked {
 }
 
 impl ObservationOps for BackgroundAdapter {
+    fn window_dpi(&self, _window: &WindowInfo) -> Option<u32> {
+        Some(120)
+    }
+
     fn list_windows(
         &self,
         _filter: &WindowFilter,
@@ -152,6 +156,26 @@ fn image_space_maps_pixels_to_the_window_bounds() {
     let clicked = adapter.clicked.lock().unwrap();
     let clicked = clicked.as_ref().unwrap();
     assert_eq!(clicked.point, Point { x: 300.0, y: 350.0 });
+}
+
+#[test]
+fn a_dpi_change_invalidates_the_capture_even_with_the_same_bounds() {
+    let bounds = crate::Rect {
+        x: 100.0,
+        y: 200.0,
+        width: 400.0,
+        height: 300.0,
+    };
+    let adapter = adapter(bounds);
+    let mut token =
+        crate::system::capture_token::CaptureToken::decode(&capture_id(bounds)).unwrap();
+    token.frame.window_dpi = Some(96);
+    let result = execute_click(&adapter, Some(token.encode().unwrap()), 1.0, 1.0);
+    assert_eq!(result.unwrap_err().code(), "STALE_REF");
+    assert!(adapter.clicked.lock().unwrap().is_none());
+    token.frame.window_dpi = Some(120);
+    execute_click(&adapter, Some(token.encode().unwrap()), 1.0, 1.0).unwrap();
+    assert!(adapter.clicked.lock().unwrap().is_some());
 }
 
 #[test]

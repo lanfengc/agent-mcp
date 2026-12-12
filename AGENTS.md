@@ -22,6 +22,8 @@ This repository holds two imported upstream projects and one original Rust tool.
 
 ## Verification
 
+For an upstream upgrade, follow [the local change log and merge procedure](customizations/README.md). Start from the exact snapshot in `THIRD_PARTY_NOTICES.md` and use `scripts/prepare-upstream.ps1` against a local clone and a verified release tag. Review its manifest, including deletions and conflicts, before integrating. Preserve local files, the Windows scope, and independent build systems. Record the upstream additions, local decisions, tests and outstanding issues in the log. When a protected implementation moves, update `customizations/contracts.json` and its behavioral tests in the same change. Run `scripts/check-customizations.ps1` after packaging.
+
 Run each block inside the directory it names. Before the `agent-desktop` and `agent-browser` tests, point `HOME` and `USERPROFILE` at an empty scratch directory and keep `CARGO_HOME` and `RUSTUP_HOME` on the real ones. Desktop tests otherwise write refmaps into the real `~/.agent-desktop`, which is why the desktop project's Windows CI lane isolates both variables. The same isolation keeps browser tests away from `~/.agent-browser`, which holds login sessions.
 
 `agent-desktop/`. The local patch spans `crates/core`, `crates/windows`, `crates/ffi` and `src/`, so run every host test target, not only the binary crate. The workspace is Windows-only and builds every package on this host.

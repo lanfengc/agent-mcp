@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use agent_desktop_core::{KeyCombo, Modifier};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, MSG, PostThreadMessageW,
-    TranslateMessage, WM_QUIT,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW,
+    PostThreadMessageW, SetParent, TranslateMessage, WM_QUIT, WS_CHILD, WS_POPUP,
 };
 
 use super::*;
@@ -44,6 +44,53 @@ fn invalid_text_is_rejected_before_window_resolution() {
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidArgs);
     }
+}
+
+#[test]
+fn pinned_keyboard_receiver_refuses_input_after_reparenting() {
+    let null = std::ptr::null_mut();
+    let class = "STATIC\0".encode_utf16().collect::<Vec<_>>();
+    let create = |style, parent| unsafe {
+        CreateWindowExW(
+            0,
+            class.as_ptr(),
+            std::ptr::null(),
+            style,
+            0,
+            0,
+            1,
+            1,
+            parent,
+            null,
+            null,
+            std::ptr::null(),
+        )
+    };
+    let parent = create(WS_POPUP, null);
+    let other_parent = create(WS_POPUP, null);
+    let receiver = create(WS_CHILD, parent);
+    assert!(!parent.is_null() && !other_parent.is_null() && !receiver.is_null());
+    let pinned = KeyboardReceiver::new(parent, receiver).unwrap();
+    assert!(pinned.verify_identity().is_ok());
+    let old_parent = unsafe { SetParent(receiver, other_parent) };
+    let result = post_utf16_to_receiver(
+        receiver,
+        &[u16::from(b'x')],
+        Deadline::after(5_000).unwrap(),
+        Some(&pinned),
+    );
+    let queued =
+        unsafe { PeekMessageW(&mut MSG::default(), receiver, WM_CHAR, WM_CHAR, PM_NOREMOVE) };
+    unsafe {
+        DestroyWindow(receiver);
+        DestroyWindow(other_parent);
+        DestroyWindow(parent);
+    }
+    assert_eq!(old_parent, parent);
+    assert_eq!(queued, 0);
+    let error = result.unwrap_err();
+    assert_eq!(error.code, ErrorCode::StaleRef);
+    assert_eq!(error.disposition, DeliverySemantics::not_delivered());
 }
 
 #[test]
@@ -115,6 +162,7 @@ fn posts_key_down_and_up_to_an_owned_message_window() {
         window,
         &units,
         agent_desktop_core::Deadline::after(5_000).unwrap(),
+        None,
     )
     .unwrap();
     for unit in units {

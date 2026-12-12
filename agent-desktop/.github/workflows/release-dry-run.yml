@@ -23,6 +23,8 @@ on:
       - 'crates/ffi/src/**'
       - 'crates/ffi/include/**'
       - 'tests/ffi-python/**'
+      - '.cargo/config.toml'
+      - 'scripts/check-windows-crt-imports.ps1'
 
 permissions: {}
 
@@ -63,7 +65,12 @@ jobs:
 
       - name: Smoke-run the built binary (Windows)
         shell: pwsh
-        run: '& "target/${{ matrix.target }}/release/agent-desktop.exe" version'
+        run: |
+          $binary = "target/${{ matrix.target }}/release/agent-desktop.exe"
+          & scripts/check-windows-crt-imports.ps1 $binary
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $binary version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Create tarball (Windows)
         shell: pwsh

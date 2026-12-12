@@ -79,7 +79,7 @@ A node always carries `role` and, when they exist, `ref_id`, `name`, `value`, `d
 
 - `-i` (`--interactive-only`) drops leaves that have no ref. It keeps nodes that lead to refs and nodes marked with `children_count`. Static text has no ref, so a row's label is dropped: to see which row a repeated button belongs to, drill that row's container with `--root` and leave out `-i`.
 - `--compact` collapses a single-child wrapper that has no name, value, description, id, state, or action.
-- `--max-depth` limits depth. The default is 10 and the maximum is 50.
+- `--max-depth` limits depth. The default is 10 and the maximum is 128.
 
 ## Choose the window
 
@@ -170,7 +170,7 @@ The comparison is the identity fields and nothing else: role, native id, name, a
   </thead>
   <tbody>
     <tr><td><code>STALE_REF</code></td><td>The key is not in the snapshot's ref map, or no live element matches the stored identity (<code>details.kind: saved_ref_absent</code>). The UI changed, the window closed, or a re-drill replaced the ref.</td><td>Take a fresh snapshot, or re-drill the region, and use the new ref. Nothing was sent to the app.</td></tr>
-    <tr><td><code>AMBIGUOUS_TARGET</code></td><td>Two live elements match the stored identity (<code>saved_ref_ambiguous</code>), the ref was not proven unique when it was captured (<code>identity_not_unique</code>), or several windows matched one <code>--app</code>.</td><td>For several windows, name the window. A ref that was not proven unique came from identical twins or from a window that could not be read whole within the snapshot timeout; only the second is fixed by a new snapshot, with a larger <code>--timeout-ms</code>. Identical twins cannot be picked by ref at all and every snapshot refuses them again: only an explicit coordinate click, <code>agent-desktop --headed mouse-click --xy X,Y</code>, can choose one. It takes the foreground.</td></tr>
+    <tr><td><code>AMBIGUOUS_TARGET</code></td><td>Two live elements match the stored identity (<code>saved_ref_ambiguous</code>), the ref was captured from an identical twin (<code>identity_not_unique</code>), the snapshot could not prove it unique within its budget (<code>identity_unproven</code>), or several windows matched one <code>--app</code>.</td><td>For several windows, name the window. A ref that was not proven unique came from identical twins or from a window that could not be read whole within the snapshot timeout; only the second is fixed by a new snapshot with a larger <code>--timeout-ms</code>. Pass the same larger timeout to the action. Identical twins cannot be picked by ref at all and every snapshot refuses them again: only an explicit coordinate click, <code>agent-desktop --headed mouse-click --xy X,Y</code>, can choose one. It takes the foreground.</td></tr>
     <tr><td><code>SNAPSHOT_NOT_FOUND</code></td><td>No saved snapshot has that id: it was pruned, it belongs to another <a href="/desktop/sessions">session</a>, or the state root differs.</td><td>Take a new snapshot under the same <code>--session</code> and state root as the command that uses it.</td></tr>
   </tbody>
 </table>
@@ -196,7 +196,7 @@ An older snapshot stays on disk until it is pruned, and its refs keep resolving 
     <tr><th>Limit</th><th>Value</th><th>What happens</th></tr>
   </thead>
   <tbody>
-    <tr><td>Size of one ref map</td><td>1 MB (1,048,576 bytes)</td><td>The write fails with <code>INTERNAL</code>. Narrow the observation with <code>--skeleton</code>, <code>--max-depth</code>, <code>--root</code>, or a tighter <code>find</code>.</td></tr>
+    <tr><td>Size of one ref map</td><td>1 MB (1,048,576 bytes)</td><td>The write fails with <code>TREE_TOO_LARGE</code>, and <code>details</code> carries <code>serialized_bytes</code>, <code>limit_bytes</code>, <code>ref_count</code> and <code>observed_depth</code>. Narrow the observation with <code>--skeleton</code>, <code>--max-depth</code>, <code>--root</code>, or a tighter <code>find</code>.</td></tr>
     <tr><td>Saved snapshots per namespace</td><td>128</td><td>When a save pushes the count past 128, the oldest are removed until 96 remain. The snapshot just written is never removed.</td></tr>
   </tbody>
 </table>

@@ -2,14 +2,15 @@ use agent_desktop_core::{
     ActionResult, AdapterError, Deadline, DeliverySemantics, ErrorCode, KeyCombo, WindowInfo,
 };
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GetLastError, HWND};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::MapVirtualKeyW;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, MapVirtualKeyW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GUITHREADINFO, GetGUIThreadInfo, GetWindowThreadProcessId, IsChild, IsWindow, PostMessageW,
-    WM_CHAR, WM_KEYDOWN, WM_KEYUP,
+    GUITHREADINFO, GetGUIThreadInfo, GetWindowThreadProcessId, IsChild, IsWindow, IsWindowVisible,
+    PostMessageW, WM_CHAR, WM_KEYDOWN, WM_KEYUP,
 };
 
+use crate::system::background::{background_only, ensure_available};
 use crate::system::window::window_ops::{parse_handle, window_id};
-use crate::system::window::window_resolve::resolve_window_strict;
+use crate::system::window::window_resolve::resolve_background_window;
 
 const MAPVK_VK_TO_VSC_EX: u32 = 4;
 
@@ -20,9 +21,13 @@ pub(crate) fn press_for_window_background(
     deadline: Deadline,
 ) -> Result<ActionResult, AdapterError> {
     let key = supported_key(&combo.key, combo.modifiers.is_empty())?;
-    let verified = resolve_window_strict(window, deadline)?;
+    let verified = resolve_background_window(window, deadline)?;
     let parent = parse_handle(&verified.id);
-    let receiver = keyboard_receiver(parent, receiver_id, false)?;
+    let strict = background_only()?;
+    let receiver = keyboard_receiver(parent, receiver_id, strict)?;
+    let pinned = strict
+        .then(|| KeyboardReceiver::new(parent, receiver))
+        .transpose()?;
     let scan = unsafe { MapVirtualKeyW(u32::from(key), MAPVK_VK_TO_VSC_EX) };
     let base = 1isize | (((scan & 0xff) as isize) << 16);
     let extended = if scan & 0xff00 == 0xe000 {
@@ -32,7 +37,15 @@ pub(crate) fn press_for_window_background(
     };
     let key_down = base | extended;
     let key_up = key_down | (1isize << 30) | (1isize << 31);
+    if let Some(pinned) = &pinned {
+        pinned.verify_input(receiver_id.is_none())?;
+    }
     post_key_message(receiver, WM_KEYDOWN, key, key_down, false)?;
+    if let Some(pinned) = &pinned {
+        pinned
+            .verify_identity()
+            .map_err(|error| error.with_disposition(DeliverySemantics::delivered_unverified()))?;
+    }
     post_key_message(receiver, WM_KEYUP, key, key_up, true)?;
     Ok(
         ActionResult::delivered_unverified("press_key").with_details(serde_json::json!({
@@ -58,10 +71,22 @@ pub(crate) fn type_for_window_background(
         )
         .with_disposition(DeliverySemantics::not_delivered()));
     }
-    let verified = resolve_window_strict(window, deadline)?;
+    let strict = background_only()?;
+    if strict && receiver_id.is_none() {
+        return Err(AdapterError::new(
+            ErrorCode::PolicyDenied,
+            "Background-only text requires an explicit keyboard receiver",
+        )
+        .with_suggestion("Pass --receiver-hwnd from a fresh observation of the intended control.")
+        .with_disposition(DeliverySemantics::not_delivered()));
+    }
+    let verified = resolve_background_window(window, deadline)?;
     let parent = parse_handle(&verified.id);
     let receiver = keyboard_receiver(parent, receiver_id, true)?;
-    post_utf16_to_receiver(receiver, &units, deadline)?;
+    let pinned = strict
+        .then(|| KeyboardReceiver::new(parent, receiver))
+        .transpose()?;
+    post_utf16_to_receiver(receiver, &units, deadline, pinned.as_ref())?;
     Ok(
         ActionResult::delivered_unverified("type_text").with_details(serde_json::json!({
             "method": "PostMessage.WM_CHAR",
@@ -76,9 +101,16 @@ fn post_utf16_to_receiver(
     receiver: HWND,
     units: &[u16],
     deadline: Deadline,
+    pinned: Option<&KeyboardReceiver>,
 ) -> Result<(), AdapterError> {
     for (index, unit) in units.iter().enumerate() {
-        if let Err(error) = deadline.ensure_remaining() {
+        let ready = deadline.ensure_remaining().and_then(|()| {
+            if let Some(pinned) = pinned {
+                pinned.verify_input(false)?;
+            }
+            Ok(())
+        });
+        if let Err(error) = ready {
             return Err(error.with_disposition(if index == 0 {
                 DeliverySemantics::not_delivered()
             } else {
@@ -90,6 +122,68 @@ fn post_utf16_to_receiver(
     Ok(())
 }
 
+struct KeyboardReceiver {
+    parent: HWND,
+    receiver: HWND,
+    parent_owner: (u32, u32),
+    receiver_owner: (u32, u32),
+}
+
+impl KeyboardReceiver {
+    fn new(parent: HWND, receiver: HWND) -> Result<Self, AdapterError> {
+        let parent_owner = window_owner(parent).ok_or_else(stale_receiver)?;
+        let receiver_owner = window_owner(receiver).ok_or_else(stale_receiver)?;
+        Ok(Self {
+            parent,
+            receiver,
+            parent_owner,
+            receiver_owner,
+        })
+    }
+
+    fn verify_identity(&self) -> Result<(), AdapterError> {
+        if window_owner(self.parent) != Some(self.parent_owner)
+            || window_owner(self.receiver) != Some(self.receiver_owner)
+            || !belongs_to_window(self.parent, self.receiver)
+        {
+            return Err(stale_receiver());
+        }
+        Ok(())
+    }
+
+    fn verify_input(&self, check_focus: bool) -> Result<(), AdapterError> {
+        self.verify_identity()?;
+        ensure_available(self.parent)?;
+        if unsafe { IsWindowVisible(self.receiver) == 0 || IsWindowEnabled(self.receiver) == 0 }
+            || (check_focus && focused_receiver(self.parent) != Some(self.receiver))
+        {
+            return Err(stale_receiver());
+        }
+        Ok(())
+    }
+}
+
+fn window_owner(hwnd: HWND) -> Option<(u32, u32)> {
+    let mut pid = 0;
+    let thread = unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    (thread != 0 && pid != 0).then_some((thread, pid))
+}
+
+fn belongs_to_window(parent: HWND, receiver: HWND) -> bool {
+    !receiver.is_null()
+        && unsafe { IsWindow(receiver) } != 0
+        && (receiver == parent || unsafe { IsChild(parent, receiver) } != 0)
+}
+
+fn stale_receiver() -> AdapterError {
+    AdapterError::new(
+        ErrorCode::StaleRef,
+        "The keyboard receiver is no longer available in the named window",
+    )
+    .with_suggestion("Observe the intended control again before sending input.")
+    .with_disposition(DeliverySemantics::not_delivered())
+}
+
 fn keyboard_receiver(
     parent: HWND,
     receiver_id: Option<&str>,
@@ -97,10 +191,7 @@ fn keyboard_receiver(
 ) -> Result<HWND, AdapterError> {
     if let Some(receiver_id) = receiver_id {
         let receiver = parse_handle(receiver_id);
-        if receiver.is_null()
-            || unsafe { IsWindow(receiver) } == 0
-            || (receiver != parent && unsafe { IsChild(parent, receiver) } == 0)
-        {
+        if !belongs_to_window(parent, receiver) {
             return Err(AdapterError::new(
                 ErrorCode::StaleRef,
                 "The receiver HWND no longer belongs to the named window",
@@ -109,16 +200,8 @@ fn keyboard_receiver(
         }
         return Ok(receiver);
     }
-    let thread_id = unsafe { GetWindowThreadProcessId(parent, std::ptr::null_mut()) };
-    let mut info = GUITHREADINFO {
-        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
-        ..Default::default()
-    };
-    if thread_id != 0 && unsafe { GetGUIThreadInfo(thread_id, &mut info) } != 0 {
-        let focus = info.hwndFocus;
-        if !focus.is_null() && (focus == parent || unsafe { IsChild(parent, focus) } != 0) {
-            return Ok(focus);
-        }
+    if let Some(focus) = focused_receiver(parent) {
+        return Ok(focus);
     }
     if require_focus {
         return Err(AdapterError::new(
@@ -135,6 +218,18 @@ fn keyboard_receiver(
         .with_disposition(DeliverySemantics::not_delivered()));
     }
     Ok(parent)
+}
+
+fn focused_receiver(parent: HWND) -> Option<HWND> {
+    let thread_id = unsafe { GetWindowThreadProcessId(parent, std::ptr::null_mut()) };
+    let mut info = GUITHREADINFO {
+        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    (thread_id != 0
+        && unsafe { GetGUIThreadInfo(thread_id, &mut info) } != 0
+        && belongs_to_window(parent, info.hwndFocus))
+    .then_some(info.hwndFocus)
 }
 
 fn post_key_message(

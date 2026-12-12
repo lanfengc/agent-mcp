@@ -7,6 +7,7 @@ mod connection;
 mod doctor;
 mod flags;
 mod install;
+mod local;
 mod mcp;
 mod native;
 mod output;
@@ -507,6 +508,7 @@ fn run_interactive_confirmations(
         }
     }
 
+    local::finish_confirmed_close(flags, &resp);
     print_response_with_opts(&resp, None, output_opts);
     resp
 }
@@ -1338,6 +1340,13 @@ fn run_close_all(flags: &Flags) {
     let mut failed: Vec<(String, String)> = Vec::new();
 
     for (session, pid) in &sessions {
+        let _admission = match local::workspace::begin_automation(session) {
+            Ok(guard) => guard,
+            Err(error) => {
+                failed.push((session.clone(), error));
+                continue;
+            }
+        };
         if pid.is_none() {
             if let Err(e) = ensure_daemon_for(session, &DaemonOptions::bare(), true) {
                 failed.push((session.clone(), e));
@@ -1707,6 +1716,9 @@ fn main() {
         }
     }
 
+    let workspace_close =
+        local::prepare(&mut clean, &mut flags).unwrap_or_else(|error| local::fail(error, &flags));
+
     // Handle chat command
     if clean.first().map(|s| s.as_str()) == Some("chat") {
         let message = if clean.len() > 1 {
@@ -1719,7 +1731,13 @@ fn main() {
         return;
     }
 
-    let mut cmd = match parse_command(&clean, &flags) {
+    let operation =
+        local::Operation::parse(&clean).unwrap_or_else(|error| local::fail(error, &flags));
+    let mut cmd = match operation
+        .as_ref()
+        .map(|_| Ok(json!({"action":"local"})))
+        .unwrap_or_else(|| parse_command(&clean, &flags))
+    {
         Ok(c) => c,
         Err(e) => {
             if flags.json {
@@ -1741,6 +1759,13 @@ fn main() {
     if close_all_requested(&clean) {
         run_close_all(&flags);
         return;
+    }
+    if operation.is_none() {
+        local::workspace::ensure_automation(&flags.session)
+            .unwrap_or_else(|error| local::fail(error, &flags));
+    }
+    if workspace_close {
+        cmd["workspaceClose"] = json!(true);
     }
     attach_input_mode(&mut cmd, &flags);
     // Stdin batches are read before launch decisions so a batch of `read`
@@ -1913,6 +1938,10 @@ fn main() {
         plugins: Some(plugin_registry_json.as_str()),
     };
 
+    if let Some(operation) = operation {
+        local::dispatch(operation, &flags, &daemon_opts);
+        return;
+    }
     let is_close = cmd.get("action").and_then(|v| v.as_str()) == Some("close");
     let daemon_result = match ensure_daemon_for(&flags.session, &daemon_opts, is_close) {
         Ok(result) => result,
@@ -1994,6 +2023,11 @@ fn main() {
             let action = cmd.get("action").and_then(|v| v.as_str());
             if action == Some("close") && close_completed(&resp) {
                 clear_closed_session(&flags.session);
+                if workspace_close {
+                    local::forget(&flags);
+                }
+            } else if action == Some("confirm") {
+                local::finish_confirmed_close(&flags, &resp);
             }
             print_response_with_opts(&resp, action, &output_opts);
             if !success {

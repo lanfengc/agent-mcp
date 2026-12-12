@@ -48,11 +48,13 @@ function runScriptWithOsStub(scriptPath, osPlatform, osArch, args = [], environm
   Object.assign(env, osStubEnv(osPlatform, osArch), environment);
   return new Promise((settle) => {
     let settled = false;
+    let stdout = '';
     let stderr = '';
     const child = spawn(process.execPath, ['-r', stub, scriptPath, ...args], {
       stdio: ['ignore', 'pipe', 'pipe'],
       env,
     });
+    child.stdout.on('data', (chunk) => { stdout += String(chunk); });
     child.stderr.on('data', (chunk) => {
       stderr += String(chunk);
     });
@@ -60,7 +62,7 @@ function runScriptWithOsStub(scriptPath, osPlatform, osArch, args = [], environm
       if (settled) return;
       settled = true;
       removeOsStub(stub);
-      settle({ code, stderr });
+      settle({ code, stdout, stderr });
     };
     child.on('close', finish);
     child.on('error', () => finish(-1));

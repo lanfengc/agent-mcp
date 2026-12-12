@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use crate::{AdapterError, ErrorCode, RefEntry};
+use crate::{AdapterError, ErrorCode, RefEntry, SnapshotSurface};
 
 /// The incomplete-and-retryable answer shared by both resolvers: a candidate
 /// that could not be read is not a non-match. `RefEntry` evidence is
@@ -35,10 +35,9 @@ pub(crate) fn identity_twins(entry: &RefEntry) -> AdapterError {
         "Saved ref names one of two or more identical elements in the window, so it cannot be \
          re-identified safely",
     )
-    .with_suggestion(format!(
-        "Every snapshot refuses identical twins. Act on a control that is unique in the window. {}",
-        crate::headed_mode_suggestion("moves the pointer to choose one with mouse-click --xy, where physical input is available")
-    ))
+    .with_suggestion(
+        "This ref was issued for one of several identical controls, hidden copies included (a view switch can make a hidden twin the visible one), so it cannot be told apart from its twins. Take a fresh snapshot and act on a control that has its own name or id, or snapshot a unique container with --root and use a ref from it. To read a twin's state, read the states on its node in the snapshot tree. If no control is unique, report the limitation to the user.",
+    )
     .with_details(json!({
         "kind": "identity_not_unique",
         "retryable": false,
@@ -115,6 +114,32 @@ pub(crate) fn absent(entry: &RefEntry) -> AdapterError {
         }))
 }
 
+/// The answer when the adapter reports that the surface a ref was taken in,
+/// such as a menu, is not open (`details.kind` `surface_absent`): no live
+/// element can match, so the ref is stale, as it is for a closed window. Any
+/// other error, and a window observation, keeps its own answer.
+pub(crate) fn surface_gone(error: AdapterError, entry: &RefEntry) -> AdapterError {
+    let reported_absent = error
+        .details
+        .as_ref()
+        .and_then(|details| details.get("kind"))
+        .and_then(serde_json::Value::as_str)
+        == Some("surface_absent");
+    if !reported_absent || entry.source.source_surface == SnapshotSurface::Window {
+        return error;
+    }
+    AdapterError::stale_ref_because("The surface the ref was taken in is no longer open")
+        .with_suggestion(
+            "Open the surface again (a menu through its opener), take a fresh snapshot of it, and use the new ref.",
+        )
+        .with_details(json!({
+            "kind": "surface_closed",
+            "retryable": false,
+            "complete": true,
+            "surface": entry.source.source_surface,
+        }))
+}
+
 #[cfg(test)]
 #[path = "resolve_errors_tests.rs"]
 mod tests;
@@ -137,6 +162,15 @@ pub fn element_token_stale(entry: &RefEntry, reason: &str, depth: Option<usize>)
         "The saved element no longer exists where its snapshot found it, or no longer matches",
     )
     .with_details(details)
+}
+
+/// Whether `error` says the retained element object itself is gone, as opposed
+/// to a live object that no longer matches the saved ref.
+pub fn is_dead_element_token(error: &AdapterError) -> bool {
+    error.code == ErrorCode::StaleRef
+        && error.details.as_ref().is_some_and(|details| {
+            details["kind"] == "retained_object_stale" && details["reason"] == "dead"
+        })
 }
 
 /// The answer for a ref handed to a resolver that re-identifies elements only

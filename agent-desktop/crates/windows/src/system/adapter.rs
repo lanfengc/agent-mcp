@@ -46,8 +46,7 @@ impl SystemOps for WindowsAdapter {
         }
     }
 
-    /// Lets this process's Chromium accessibility tree settle after connection.
-    /// Core retries the observation with its remaining deadline.
+    /// Lets Chromium accessibility settle before core retries.
     fn activate_renderer_accessibility(
         &self,
         process: ProcessIdentity,
@@ -93,8 +92,7 @@ impl SystemOps for WindowsAdapter {
         ]
     }
 
-    /// Opens a shell surface within the lease and the caller's focus policy.
-    /// The shell resolver verifies the surface after any raise.
+    /// Opens and verifies a shell surface under the caller's focus policy.
     fn open_system_surface(
         &self,
         surface: SnapshotSurface,
@@ -154,6 +152,10 @@ impl SystemOps for WindowsAdapter {
         _policy: agent_desktop_core::InteractionPolicy,
     ) -> Result<OperationReport, AdapterError> {
         crate::system::close::close_app_report(app, force, lease.deadline())
+    }
+
+    fn allow_focus_return(&self) -> bool {
+        matches!(super::background::background_only(), Ok(false))
     }
 
     fn read_front(&self, deadline: Deadline) -> Result<FrontView, AdapterError> {

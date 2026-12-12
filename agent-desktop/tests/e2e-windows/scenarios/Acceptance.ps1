@@ -7,9 +7,7 @@
     assigns here because this is the file that already stages
     open-duplicate-windows and ForegroundStage for the occluder.
 
-    Two envelope shapes disagree with the plan text as written, measured
-    live against this fixture and binary, corrected here and cited in the
-    sub-phase report:
+    Two envelope shapes measured live against this fixture and binary:
       - Occlusion. A plain `click` on `occluded-button` never reaches the
         receives_events/hit-test gate at all: the button advertises
         InvokePattern, so pointer_delivery is Semantic
@@ -88,7 +86,7 @@ function Invoke-AcceptanceScenario {
 }
 
 function Invoke-AutoWaitPositiveLegs {
-    <# R14/KTD16: a fixed sleep proves nothing. The pre-read must still say
+    <# The pre-read must still say
        "not-ready" the instant before the click is issued (a build with no
        auto-wait would already have raced past this), and the click's own
        wall clock must be at least the remaining enable delay - otherwise a

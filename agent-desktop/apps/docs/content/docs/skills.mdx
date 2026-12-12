@@ -10,7 +10,7 @@ agent-desktop ships guides written for AI agents: the observe, act, and verify l
 
 Run these three commands before the first action:
 
-```bash
+```powershell
 agent-desktop status                  # platform, permissions, supported surfaces
 agent-desktop skills get desktop      # the loop, refs, verification, and retry rules
 agent-desktop skills get platform     # the Windows specifics
@@ -47,11 +47,11 @@ Every form prints the JSON envelope. A skill's Markdown is in `data.content`.
 (agent-desktop skills get desktop | ConvertFrom-Json).data.content
 ```
 
-`skills path` confirms there is no skills directory on disk:
+`skills path` reports where the binary loads its skills.
 
 ```json
 {
-  "version": "2.6",
+  "version": "2.7",
   "ok": true,
   "command": "skills",
   "data": {
@@ -71,10 +71,10 @@ Every form prints the JSON envelope. A skill's Markdown is in `data.content`.
     <tr><th>Name</th><th>Alias</th><th>Covers</th></tr>
   </thead>
   <tbody>
-    <tr><td><code>agent-desktop</code></td><td><code>desktop</code></td><td>The core guide: the snapshot and ref loop, verification and retry rules, and when to open each reference. Load it first.</td></tr>
+    <tr><td><code>agent-desktop</code></td><td><code>desktop</code></td><td>The snapshot and ref loop, verification, and retry rules. Load this guide first.</td></tr>
     <tr><td><code>agent-desktop-windows</code></td><td><code>windows</code></td><td>What differs on Windows: PowerShell quoting, elevation, shell surfaces, Chromium and Electron, troubleshooting.</td></tr>
     <tr><td><code>agent-desktop-ffi</code></td><td><code>ffi</code></td><td>Embedding agent-desktop through the <a href="/desktop/ffi">C library</a>: build and link, errors, ownership, threading.</td></tr>
-    <tr><td><code>jev-desktop</code></td><td><code>jev</code></td><td>An optional helper that drives an app from a plain-language goal. It needs a clone of the repository and an API key, and it is not part of the native CLI.</td></tr>
+    <tr><td><code>jev-desktop</code></td><td><code>jev</code></td><td>Optional scripts for driving an app from a goal or a single instruction. They require the source checkout and a <code>TYPESAFE_API_KEY</code>.</td></tr>
   </tbody>
 </table>
 
@@ -86,43 +86,35 @@ Every form prints the JSON envelope. A skill's Markdown is in `data.content`.
   "current": true,
   "name": "agent-desktop-windows",
   "platform": "windows",
-  "references": [
-    "references/permissions-and-elevation.md",
-    "references/chromium-and-electron.md",
-    "references/troubleshooting.md",
-    "references/shell-and-overlay.md"
-  ]
+  "references": [],
+  "summary": "Windows setup and troubleshooting: PowerShell refs, interactive sessions, UIPI, foreground-safe routes, and verification."
 }
 ```
 
-An unknown name returns `INVALID_ARGS` and lists every alias:
+An unknown name returns `INVALID_ARGS` and lists the bundled skill names and their aliases. The `platform` alias is resolved separately.
 
 ```json
 {
-  "code": "INVALID_ARGS",
-  "message": "Unknown skill 'nope'. Known: desktop, agent-desktop, windows, agent-desktop-windows, ffi, agent-desktop-ffi, jev, jev-desktop"
+  "version": "2.7",
+  "ok": false,
+  "command": "skills",
+  "error": {
+    "code": "INVALID_ARGS",
+    "message": "Unknown skill 'nope'. Known: desktop, agent-desktop, windows, agent-desktop-windows, ffi, agent-desktop-ffi, jev, jev-desktop",
+    "disposition": { "delivery": "not_delivered", "retry": "safe" }
+  }
 }
 ```
 
 ## References
 
-Load a reference only when you need it. Name it by path (`references/workflows.md`), file name (`workflows.md`), or stem (`workflows`):
+The `ffi` skill bundles `build-and-link`, `error-handling`, `ownership`, and `threading` references. Load one by path (`references/ownership.md`), file name (`ownership.md`), or stem (`ownership`). Use `--full` to load all four with the main guide.
 
-```bash
-agent-desktop skills get desktop workflows
-agent-desktop skills get windows troubleshooting
+```powershell
+agent-desktop skills get ffi ownership
+agent-desktop skills get ffi references/threading.md
+agent-desktop skills get ffi --full
 ```
-
-<table>
-  <thead>
-    <tr><th>Skill</th><th>References</th></tr>
-  </thead>
-  <tbody>
-    <tr><td><code>desktop</code></td><td><code>commands-observation</code>, <code>commands-interaction</code>, <code>commands-system</code>, <code>workflows</code></td></tr>
-    <tr><td><code>windows</code></td><td><code>permissions-and-elevation</code>, <code>chromium-and-electron</code>, <code>troubleshooting</code>, <code>shell-and-overlay</code></td></tr>
-    <tr><td><code>ffi</code></td><td><code>build-and-link</code>, <code>error-handling</code>, <code>ownership</code>, <code>threading</code></td></tr>
-  </tbody>
-</table>
 
 An unknown reference returns `INVALID_ARGS` and lists the available ones.
 

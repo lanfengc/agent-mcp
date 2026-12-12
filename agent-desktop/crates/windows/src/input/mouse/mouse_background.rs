@@ -9,7 +9,7 @@ use agent_desktop_core::{
 };
 
 use crate::system::window::window_ops::parse_handle;
-use crate::system::window::window_resolve::resolve_window_strict;
+use crate::system::window::window_resolve::resolve_background_window;
 
 pub(super) const CLICK_GAP: Duration = Duration::from_millis(100);
 const RESTORE_SETTLE: Duration = Duration::from_millis(120);
@@ -28,7 +28,7 @@ pub(crate) fn post_background_click(
     deadline.ensure_remaining()?;
     point.validate()?;
     validate_mouse_click_count(options.count)?;
-    let verified = resolve_window_strict(window, deadline)?;
+    let verified = resolve_background_window(window, deadline)?;
     if !options.client && window.bounds.is_some() && window.bounds != verified.bounds {
         return Err(AdapterError::new(
             ErrorCode::StaleRef,
@@ -98,6 +98,7 @@ pub(crate) fn post_background_click(
     let delivered = (|| -> Result<(), AdapterError> {
         for click_index in 0..options.count {
             deadline.ensure_remaining()?;
+            crate::system::background::check_target(parent)?;
             if receiver != parent && unsafe { IsChild(parent, receiver) } == 0 {
                 return Err(native_failure("The click receiver left the target window"));
             }

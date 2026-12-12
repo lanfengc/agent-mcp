@@ -10,40 +10,30 @@ description: >
 
 # agent-desktop on Windows
 
-Use the core skill's headless observe, act, verify workflow. A platform capability
-never authorizes `--headed`; only the user's explicit request does.
+Use the core skill's headless observe, act, verify workflow. A platform capability never authorizes `--headed`; only the
+user's explicit request does.
 
 ## Setup and permissions
 
-Run `agent-desktop status` in the signed-in user's interactive desktop session.
-`permissions.accessibility` reports whether UI Automation can be created:
-`granted`, `denied`, or `unknown`. `automation` is `not_required`;
-`screen_recording` is `not_required` when a capture backend is available,
-otherwise `unknown`. There is no permission dialog that bypasses a session or
-integrity boundary. Services, secure or locked desktops, and another user's
-session are not supported targets.
-Use `agent-desktop permissions` to recheck after the user fixes access.
+The executable links the Microsoft C runtime statically, so it needs no Visual C++ Redistributable.
+Run `agent-desktop status` in the signed-in user's interactive desktop session. `permissions.accessibility` reports whether
+UI Automation can be created: `granted`, `denied`, or `unknown`. `automation` is `not_required`; `screen_recording` is
+`not_required` when a capture backend is available, otherwise `unknown`. There is no permission dialog that bypasses a
+session or integrity boundary. Services, secure or locked desktops, and another user's session are not supported targets. Use
+`agent-desktop permissions` to recheck after the user fixes access.
 
-Quote refs in PowerShell: `'@s8f3k2p9:e1'`. A bare `@token` invokes splatting.
-Use `$env:NAME = 'value'` for environment variables.
+Quote refs in PowerShell: `'@s8f3k2p9:e1'`; a bare `@token` invokes splatting. Use `$env:NAME = 'value'` for environment variables.
 Windows PowerShell 5.1 drops the double quotes in a JSON argument: pass `($json -replace '"','\"')` to `batch`, which has no stdin or file route.
 PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd /c "agent-desktop set-value '<ref>' --stdin < file.txt"` for exact text.
 
 ## Platform behavior
 
-- A covered window can be driven headless; minimized controls report offscreen.
-  Headless `restore` of a minimized window is refused with `POLICY_DENIED` and nothing is sent, because some applications (the Management Console, Character Map) activate themselves when restored whatever show command is used. Stop on that refusal; restoring a maximized window stays headless.
-- UIPI (User Interface Privilege Isolation) blocks input into a higher-integrity
-  process. Ask the user to run the CLI at the target's integrity level when needed;
-  a working observation does not establish input permission.
-- Headless routes use UIA patterns, legacy accessibility and native control
-  messages; none takes the foreground. `agent-desktop type`, `agent-desktop right-click`,
-  `agent-desktop focus`, an expand that opens a popup (combo box, menu), `agent-desktop scroll-to`
-  on an item of a Win32 tree view and physical input need headed mode; a semantic value write may work instead when it matches the user's task.
-  Never retry a refusal headed.
-- A ref must be unique in its window, or inside its nearest unique ancestor (a
-  cell inside its row), at capture and resolution. A root drill cannot make
-  identical twins unique. Choose a distinct control.
+- `resize-window --width` and `--height` are physical pixels, the same space as the window frame; a verified report names `details.units: "px"`.
+- A covered window can be driven headless. A snapshot of a minimized window marks every element `offscreen`, so restore it before using ref actions. In ordinary mode, restoring a minimized window requires `--headed`. Restoring a maximized window stays headless. See [Background-only mode](#background-only-mode) for an explicit restore by window ID.
+- `mouse-click --window-id <id> --window-xy X,Y` is headless: the live window frame places the point, the element under it must belong to that process and top-level window, and it takes the same click as `click <ref>`; a click that would show a menu or open a dialog is refused with `POLICY_DENIED` without `--headed`. It never raises the window or moves the pointer. Side-specific modifiers such as `lwin`, `rwin`, `lsuper`, `lalt`, `ralt`, `lctrl` and `rshift` name one physical key.
+- UIPI (User Interface Privilege Isolation) blocks input into a higher-integrity process. Ask the user to run the CLI at the target's integrity level when needed; a working observation does not establish input permission.
+- Headless routes use UIA patterns, legacy accessibility and native control messages; none takes the foreground. `agent-desktop right-click`, `agent-desktop focus`, an expand that opens a popup (combo box, menu), `agent-desktop scroll-to` on an item of a Win32 tree view and physical input need headed mode; a semantic value write may work instead when it matches the user's task. Headless `agent-desktop type` inserts at the caret of a native Edit or RichEdit control, or fills an empty writable `ValuePattern` value, and reads the control back: `delivered_verified` when the text shows and core can predict the result, else `delivered_unverified`. A non-empty field without a native edit, or one that cannot be read, is refused with `POLICY_DENIED`. `type --interval-ms` sends one character per action, so in an empty field without a native edit it writes the first character, then refuses with `delivered_unverified`: use `set-value` there. Never retry a refusal headed. Headed `agent-desktop type` reads the field back after each chunk and stops when the sent text stops showing: it reports `TEXT_DROPPED` with the units it confirmed, so read the field and retype only what is missing. `--interval-ms` keeps its own clock and never reads the field between units.
+- A ref must be unique in its window, or inside its nearest unique ancestor (a cell inside its row), at capture and resolution. A root drill cannot make identical twins unique. Choose a distinct control.
 - `press escape --window-id ID` posts Escape to that window in the background.
   `press escape --app NAME` still uses the focused-key route. A focused-key
   refusal can collapse an open menu, combo box or split button through
@@ -54,46 +44,61 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
   route. `press --background` requires a window id and refuses unsupported keys.
 - `--trace PATH`: the file's folder must exist and have a private DACL (you, SYSTEM, Administrators). A folder that grants `Users` write gives `INVALID_ARGS`.
 - A grid reports `row_count` and `column_count`. A row is a record: find it by its own name, and its cells through it. `agent-desktop click` on a grid cell that lists `Click` selects the row that holds it. A cell carries no grid position.
+- A virtualized list builds only the rows near the screen. `agent-desktop select '@s8f3k2p9:e4' "<name>"` reaches a far row by name when the list exposes the item container pattern. A ref to a row that scrolled out of the built set answers `STALE_REF`; select it by name again.
+- `set-value` and `clear` on a native Edit or RichEdit control replace the text as an edit (select all, then `EM_REPLACESEL`), so the app sees a change and asks to save on close. The step is `Win32.EM_REPLACESEL`. No focus moves.
 - A field whose text is longer than 2048 characters cannot be read: `get` returns `ACTION_FAILED` with `details.kind: "value_exceeds_read_limit"` and the length. Do not retry it. `clear`, `set-value`, `focus` and `click` on its ref still work.
-- `agent-desktop launch` takes an absolute executable path or a bare program name in the
-  Windows or System32 directory, not an arbitrary display name or a PATH search.
-  Without `--activate` the process starts with a show-window hint that asks for no
-  activation. A window that takes the foreground or the top of the window order is
-  sent back below the window that had it, and the result reports `focus_returned: true`,
-  or `false` with a suggestion. A window you switched to is never touched.
+- `agent-desktop launch` takes an absolute path, a bare name in System32 or the Windows directory, a name registered under the
+  `App Paths` registry key (`chrome`), or a packaged app's id from `Get-StartApps` (`<family>!<app>`, or
+  `shell:AppsFolder\<id>`); not a display name or PATH search. Helpers of one program count as one instance. An instance
+  with no window (a tray app) cannot be attached to, so the launch starts the program again. Without `--activate` the
+  process starts with a show-window hint that asks for no activation, and a packaged app is attached to the one running
+  instance that shows a window; it goes to the activation manager, which always raises it, only when it has no window,
+  carries arguments, or asks to activate, and the guard puts the user's window back the same way. A window that takes the
+  foreground or the top of the window order is sent back below the window that had it, and the result reports
+  `focus_returned: true`, or `false` with a suggestion. A window you switched to is never touched.
 - Chromium/Electron trees can be thin while accessibility settles. Finish a bounded observation before concluding content is absent.
-- An open application menu is the `menu` surface; there is no `menubar` surface. An owned popup window
-  of the app (a ribbon drop-down) is a `popover`: `list-surfaces` lists it, `snapshot --surface popover` reads it.
-  When several popovers are open, name one with `--app <app> --window-id <its w-id from list-surfaces>`;
-  without a name the read is refused with `AMBIGUOUS_TARGET` rather than reading a different popover.
-  Shell surfaces are separate from ordinary window inventory. `quick-settings`
-  refuses with `INVALID_ARGS` naming `action-center`.
-- Notification reads adopt an already-open Action Center headless; opening it
-  and notification mutations require headed permission. Indices can reorder:
-  copy the expected app and title from a fresh listing before a single-item action.
-- `agent-desktop wait --notification` opens and closes the center per poll when it was closed
-  on entry, but leaves an already-open center open. Budget for the measured
-  1254.2 ms per poll median plus the polling interval; transient toasts can be missed.
-- `agent-desktop cursor-overlay enable` reports `rendered: true` only after renderer acknowledgement.
-  It does not move the physical pointer, and headed actions skip its travel animation.
-- Sandboxes are not available on Windows yet; for your own container see `agent-browser.dev/desktop/guides/docker-container`.
+- An open application menu is the `menu` surface; there is no `menubar` surface. An owned popup window of the app (a ribbon drop-down) is a `popover`: `list-surfaces` lists it, `snapshot --surface popover` reads it. When several popovers are open, name one with `--app <app> --window-id <its w-id from list-surfaces>`; without a name the read is refused with `AMBIGUOUS_TARGET` rather than reading a different popover. Shell surfaces are separate from ordinary window inventory. `quick-settings` refuses with `INVALID_ARGS` naming `action-center`.
+- Verified on Server 2019 only: Action Center opens with Win+A (Win+N from build 22000, untested). `click` on an Expand-only button toggles it and needs `--headed`; a press that opens a modal returns `delivered_verified` once a new window shows, so read the dialog by its window id. A `TextPattern` control with no `ValuePattern` takes `type` and `get` reads its text. A tree hidden by higher integrity returns `PERM_DENIED`.
+- `list-notifications` can read an open Action Center headless. Opening it, `notification-action`, `dismiss-notification`, and `dismiss-all-notifications` require headed permission. Indices can change. Copy the expected app and title from a fresh listing before a single-item action.
+- `agent-desktop wait --notification` opens and closes the center per poll when it was closed on entry, but leaves an already-open center open. Budget for the measured 1254.2 ms per poll median plus the polling interval; transient toasts can be missed.
+- `agent-desktop cursor-overlay enable` reports `rendered: true` only after renderer acknowledgement. The renderer starts from `agent-desktop.exe` or the npm `agent-desktop-win32-<x64|arm64>.exe`. It does not move the physical pointer, and headed actions skip its travel animation.
+- The `sandbox` command has no Windows provider.
 
-Value verification is not application commit: `delivered_verified` with
-`element_value` confirms only the field. `unavailable` means readback evidence
-was missing, not that delivery failed. `post_action_verification` means the
-readback contradicted the request after delivery, so inspect `post_state` without
-retrying. Only `slider`, `incrementor`, `scrollbar`, and `handle` compare numeric
-values with tolerance; a `textfield` compares exactly, even if the app reformats it.
+Value verification is not application commit: `delivered_verified` with `element_value` confirms only the field.
+`unavailable` means readback evidence was missing, not that delivery failed. `post_action_verification` means the readback
+contradicted the request after delivery, so inspect `post_state` without retrying. Only `slider`, `incrementor`, `scrollbar`,
+and `handle` compare numeric values with tolerance; a `textfield` compares exactly, even if the app reformats it.
+
+## Background-only mode
+
+Set `AGENT_DESKTOP_BACKGROUND_ONLY=1` for the CLI or MCP server to limit input to accessibility actions
+and window messages. Moving the pointer over the target or making the target the foreground window
+does not pause delivery. The tool refuses `--headed`, physical keyboard and pointer input,
+clipboard access, cursor fallback, and temporary restores. It leaves focus where the user or app
+puts it instead of attempting to return focus automatically.
+
+Use `list-windows` to confirm the target, then use a fresh ref or the exact `--window-id`.
+For text sent through `press --text`, pass `--receiver-hwnd` with the observed receiver.
+When a minimized window needs to be shown, use `restore --window-id ID` only when requested.
+This sends a Windows show request without activation. The app can still activate itself or open
+a dialog. Observe the target again after the restore and before sending input.
+
+If a native dialog disables the target, input returns `ACTION_NOT_SUPPORTED` and may name the
+dialog in `error.details.blocking_window_id`. Observe that window before deciding how to proceed.
 
 ## Background window coordinates
 
-Use the same window id for observation, input and verification. When a snapshot
-exposes no actionable ref, run `screenshot --window-id ID --ocr`. Pass the
+Use the same window id for observation, input and verification. For a single left click on a visible control, measure from the top-left of the entire window and use `mouse-click --window-id ID --window-xy X,Y`. A covered point or one with no actionable element fails. Keep `--window-xy` separate from modifiers and the background message options below.
+
+For a window message, use `--xy`. When a snapshot
+exposes no actionable ref, run `agent-desktop screenshot --window-id ID --ocr`. Pass the
 returned capture id and image pixels to `mouse-click --window-id ID --capture-id TOKEN --xy X,Y`.
 For coordinates measured from the top-left of the client area use
 `mouse-click --window-id ID --client --xy X,Y`. Without either option,
-the coordinates are screen pixels. The window id selects background delivery. For a slow capture or OCR read, set
+`--xy` takes screen pixels. The window id selects background delivery. For a slow capture or OCR read, set
 `screenshot --timeout-ms MS` (default 10000).
+
+Take a new screenshot when input returns `STALE_REF` because the window moved, resized, or changed display scaling.
 
 `mouse-wheel --window-id ID --capture-id TOKEN --x X --y Y --dy -3` sends
 vertical wheel messages to the child HWND at that image point. Use `--client`
@@ -142,8 +147,8 @@ A posted click goes to the nested child HWND at the point inside the target wind
 The tool leaves the physical cursor in place. An application can ignore the messages.
 Read the target window again after `delivered_unverified`. Headless MCP screenshots
 leave minimized windows in place and report when a fresh frame is unavailable.
-Use `--cursor-fallback` or `--restore-minimized` only for a task that permits
-moving the physical cursor or showing the target window.
+Outside background-only mode, use `--cursor-fallback` or `--restore-minimized` only for a task
+that permits moving the physical cursor or showing the target window.
 
 ## Background keys and text
 
@@ -163,12 +168,17 @@ child, a fresh background click can supply a receiver HWND in
 same `--window-id`. The tool checks that the receiver still exists inside that
 window. A text call without a verified receiver fails before posting.
 
+Background-only mode requires an explicit `--receiver-hwnd` for `press --text`. It keeps that
+receiver for the whole call, even if the user moves focus to another control.
+Without an explicit receiver, a bare named key in this mode requires a focus control in the
+named window that still holds that window's keyboard focus before delivery.
+
 ```powershell
 agent-desktop press --text "A中😀" --window-id w-123 --receiver-hwnd w-456
 ```
 
-For MCP, call `desktop_press` with `text`, `window_id`, and, when needed,
-`receiver_hwnd`. The `combo` field takes a named key instead of `text`.
+For MCP, call `desktop_press` with `text`, `window_id`, and `receiver_hwnd` for background-only
+text delivery. The `combo` field takes a named key instead of `text`.
 
 The result names the actual `target_hwnd` and reports `delivered_unverified`.
 Read the target's new state before reporting an effect or retrying. A failed
@@ -181,10 +191,14 @@ Read the disposition before applying a fix. Match both the code and message.
 
 | Code and message pattern | Cause and fix |
 | --- | --- |
+| `INTERNAL`: `EnumWindows failed to enumerate top-level windows` | The caller runs on a window station or desktop it cannot read, as a sandbox, a service or an ssh login does. The adapter already tried the `Default` desktop of its station. `platform_detail` and `details` give `win32_error`, `window_station`, `desktop`, `session_id` and `desktop_attach_error`. Run agent-desktop in the user's interactive session (`WinSta0\Default`). |
 | `PERM_DENIED`: `UI Automation access is denied for this process` | A restricted token or noninteractive session cannot use UIA. Run in the user's interactive session with an allowed token. |
 | `PERM_DENIED`: UIPI, integrity, or elevated target | The target has higher integrity. Ask the user to provide a matching-integrity caller; do not assume observation grants input access. |
 | `POLICY_DENIED`: foreground, physical input, or closed Action Center | The route needs headed mode. Stop and tell the user which operation needs it; do not add `--headed`. |
+| `ACTION_NOT_SUPPORTED` with `details.kind` `blocking_popup` | A native dialog disabled the target window. Observe `details.blocking_window_id` before choosing another action. |
 | `STALE_REF`: `Stored ref does not match any live element` (`resolve_no_candidate`) | The adapter could not land the ref. Take a fresh snapshot in the same session; do not infer delivery from the missing target. |
+| `TIMEOUT` from `close-app`, `details.cause: dialog_pending` | A dialog (a save prompt) in `details.sheets` holds the app; it has not exited. Answer it; `--force` discards unsaved work. |
 | `ACTION_FAILED`: post-action verification or requested value mismatch | Delivery occurred but readback differs, possibly because the app reformatted the value. Inspect live state and `details.post_state`; do not repeat the write. |
 | `PERM_DENIED`: `private file DACL grants an untrusted principal` | The state folder grants access beyond trusted principals. Keep only the user, SYSTEM, and Administrators on the folder, or point `AGENT_DESKTOP_HOME` at a new folder under the user profile and let the tool create it. |
+| `INTERNAL`: `lock directory is not trustworthy` with `details.kind` `lease_directory_untrusted` | The per-user lock folder under `C:\ProgramData\agent-desktop` was created by another account or elevation, or an access check on it was refused. `details.path` names the folder and `details.step` the failed call. Nothing was sent (`not_delivered`). Remove that folder as an administrator so the tool creates it again; do not edit its permissions. |
 | `PERM_DENIED`: `private file parent is owned by a foreign principal` | The state folder's owner is not eligible for this process. Point `AGENT_DESKTOP_HOME` at a new folder under the user profile and let the tool create it; do not take over another principal's folder. |

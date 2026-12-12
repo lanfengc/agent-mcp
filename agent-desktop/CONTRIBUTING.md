@@ -22,7 +22,7 @@ Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 |---|---|
 | Rust toolchain | 1.89.0, pinned in `rust-toolchain.toml`. `rust-version` 1.89 is the MSRV. `rustup` installs the pinned channel. |
 | Windows | Windows 10 1809 or later, x64 or ARM64. Builds the Windows adapter (`crates/windows/`). Requires the MSVC build tools. |
-| Python 3 | `scripts/check-rust-file-size.sh` runs a Python helper and fails when no Python 3 is on `PATH`. |
+| Python 3.8+ | `scripts/verify.sh` runs Python checks for Rust source, architecture, and CI workflows. |
 
 ## Getting started
 
@@ -56,7 +56,7 @@ cargo tree -p agent-desktop-core               # must name no platform crate
 powershell -NoProfile -File tests/e2e-windows/Run-E2E.ps1   # live Windows E2E; needs an exclusive desktop
 ```
 
-CI runs its test steps through `scripts/cargo-test-isolated-home.sh`, which gives cargo a throwaway `HOME`, so tests never touch `~/.agent-desktop`. The pre-commit hook does the same for its `--lib` step. Run the script locally for the same isolation:
+CI runs its test steps through `scripts/cargo-test-isolated-home.sh`, which gives cargo a throwaway `HOME` and `USERPROFILE`, so tests never touch `~/.agent-desktop`. The pre-commit hook does the same for its `--lib` step. Run the script locally for the same isolation:
 
 ```bash
 scripts/cargo-test-isolated-home.sh test --workspace --lib
@@ -74,16 +74,11 @@ CI also checks what a local run can miss:
 
 ## Pre-commit hook
 
-`.githooks/pre-commit` mirrors the CI gates. The script is the authoritative list. For a commit that stages `.rs` or `.toml` files, the hook runs these over the host's package set:
-
-- `scripts/check-rust-file-size.sh`, `scripts/check-architecture.sh`, `scripts/check-no-phase-references.sh` and `scripts/check-stale-ref-constructor-misuse.sh`
-- `cargo fmt --all -- --check`
-- Clippy with `-D warnings`
-- The `--lib` tests
+`.githooks/pre-commit` mirrors the CI gates. The script is the authoritative list. For staged Rust or TOML changes, it runs `bash scripts/verify.sh --quick`. This checks Rust source, architecture, workflow configuration, formatting, Clippy, and the library tests. Node.js also checks the docs changelog on a version bump. Use `bash scripts/verify.sh --full` on an unlocked, idle desktop to include every host test target.
 
 When the commit touches `crates/ffi/`, the hook also runs the stub-adapter passthrough test and the cbindgen header-drift check. The drift check is skipped when cbindgen 0.29.4 is not installed. CI still runs it.
 
-A commit with no Rust or FFI changes that touches `scripts/`, `.githooks/` or `.github/workflows/` runs the no-phase-reference check.
+A commit with no Rust or FFI changes that touches `scripts/`, `.githooks/`, `.github/workflows/`, or `tests/e2e-windows/` runs `bash scripts/verify.sh --gates`.
 
 Bypass the hook only in an emergency:
 

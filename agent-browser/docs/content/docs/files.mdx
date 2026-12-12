@@ -19,22 +19,29 @@ Relative paths resolve against the directory the command runs in, and `~` expand
 
 ## Downloads
 
+For a local headed Chromium browser, including Microsoft Edge, leave `--download-path` unset to use the browser's download settings and keep **Open file** and **Show in folder** available. Click the download link and wait without specifying a destination.
+
+```bash
+agent-browser click @e5
+agent-browser wait --download --timeout 30000
+```
+
 ```bash
 agent-browser download @e5 ./report.csv
 agent-browser wait --download ./archive.zip --timeout 30000
 ```
 
-Use `download` when a specific element triggers the download. Use `wait --download` when another action starts the download and you need to wait for completion.
+Use `download <selector> <path>` to click and save to a specific path, or `wait --download <path>` to move a file after another action starts the download. With native downloads, the browser saves the file before either command moves it. The browser's download entry still points to the original location, so leave the file in place when you need to open it from the downloads panel.
 
-Both commands save to a local path only for a browser agent-browser launched. Over `--cdp`, `--auto-connect`, or a provider, the remote endpoint names the saved file, so `download` and `wait --download <path>` are rejected. `wait --download` without a path still reports where the browser saved the file.
+Without a destination, `wait --download` returns the browser-reported path when available. If the browser reports only completion, JSON returns `{"completed":true}` in `data` and a wait that requests a move fails. Moving downloads is available only with a locally launched browser. Over `--cdp`, `--auto-connect`, or a provider, the browser reports a path on its own host when available.
 
-Set a default download directory for browser-initiated downloads:
+To have agent-browser set the download directory, pass `--download-path` or set `AGENT_BROWSER_DOWNLOAD_PATH`. A headed Chromium session with this setting uses managed downloads, and its native download panel may be unable to open files or show them in a folder.
 
 ```bash
 agent-browser --download-path ./downloads open https://app.example.com
 ```
 
-Without `--download-path`, downloads go to a temporary directory that is cleaned up when the browser closes.
+Headless Chromium sessions continue to use managed downloads.
 
 ## Screenshots and PDFs
 

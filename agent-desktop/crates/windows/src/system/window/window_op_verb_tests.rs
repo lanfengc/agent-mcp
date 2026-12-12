@@ -10,9 +10,16 @@ fn a_headless_restore_un_minimizes_without_activating() {
 #[test]
 fn a_headless_restore_of_a_minimized_window_is_refused_and_a_maximized_one_is_not() {
     let headless = InteractionPolicy::headless();
-    let error = restore_permitted(true, headless).unwrap_err();
+    let error = restore_permitted(true, headless, false).unwrap_err();
     assert_eq!(error.code, agent_desktop_core::ErrorCode::PolicyDenied);
     assert!(error.suggestion.unwrap().contains("--headed"));
-    assert!(restore_permitted(false, headless).is_ok());
-    assert!(restore_permitted(true, InteractionPolicy::headed()).is_ok());
+    assert!(restore_permitted(false, headless, false).is_ok());
+    assert!(restore_permitted(true, InteractionPolicy::headed(), false).is_ok());
+}
+
+#[test]
+fn explicit_background_restore_never_requests_activation() {
+    let policy = InteractionPolicy::headless();
+    assert!(restore_permitted(true, policy, true).is_ok());
+    assert_eq!(restore_command(policy), SW_SHOWNOACTIVATE);
 }

@@ -2,6 +2,20 @@
   "pages": {
     "/commands": [
       {
+        "from": "Back/forward/reload, tabs, windows, frames, dialogs",
+        "to": "Back/forward/reload, tabs, windows, frames, dialogs, workspaces, fast observe and act, and restricted batch and workflows"
+      },
+      {
+        "from": "Use `--download-path <dir>` (or `AGENT_BROWSER_DOWNLOAD_PATH` env) to set a default download directory. Without it, downloads go to a temporary directory that is deleted when the browser closes.",
+        "to": "Local headed Chromium sessions use native downloads unless you set `--download-path` or its equivalent `AGENT_BROWSER_DOWNLOAD_PATH`. Use `click` followed by `wait --download` without a destination to keep **Open file** and **Show in folder** available. `download <sel> <path>` in native mode moves the file after the browser saves it.",
+        "only": "markdown"
+      },
+      {
+        "from": "Use --download-path <dir> (or AGENT_BROWSER_DOWNLOAD_PATH env) to set a default download directory. Without it, downloads go to a temporary directory that is deleted when the browser closes.",
+        "to": "Local headed Chromium sessions use native downloads unless you set --download-path or its equivalent AGENT_BROWSER_DOWNLOAD_PATH. Use click followed by wait --download without a destination to keep Open file and Show in folder available. download <sel> <path> in native mode moves the file after the browser saves it.",
+        "only": "content"
+      },
+      {
         "from": "--auto-connect           # Auto-discover and connect to running Chrome",
         "to": "--auto-connect           # Auto-discover and connect to running Chrome\n--no-auto-connect        # Return an --auto-connect session to a local launch (overrides AGENT_BROWSER_AUTO_CONNECT)"
       },
@@ -124,6 +138,38 @@
       {
         "from": "not available with Safari or iOS WebDriver sessions",
         "to": "unavailable in Firefox BiDi sessions"
+      }
+    ],
+    "/files": [
+      {
+        "from": "Use `download` when a specific element triggers the download. Use `wait --download` when another action starts the download and you need to wait for completion.",
+        "to": "Use `download <selector> <path>` to click and save to a specific path, or `wait --download <path>` to move a file after another action starts the download. With native downloads, the browser saves the file before either command moves it. The browser's download entry still points to the original location, so leave the file in place when you need to open it from the downloads panel.",
+        "only": "markdown"
+      },
+      {
+        "from": "Use download when a specific element triggers the download. Use wait --download when another action starts the download and you need to wait for completion.",
+        "to": "Use download <selector> <path> to click and save to a specific path, or wait --download <path> to move a file after another action starts the download. With native downloads, the browser saves the file before either command moves it. The browser's download entry still points to the original location, so leave the file in place when you need to open it from the downloads panel.",
+        "only": "content"
+      },
+      {
+        "from": "Set a default download directory for browser-initiated downloads:",
+        "to": "To have agent-browser set the download directory, pass `--download-path` or set `AGENT_BROWSER_DOWNLOAD_PATH`. A headed Chromium session with this setting uses managed downloads, and its native download panel may be unable to open files or show them in a folder.",
+        "only": "markdown"
+      },
+      {
+        "from": "Set a default download directory for browser-initiated downloads:",
+        "to": "To have agent-browser set the download directory, pass --download-path or set AGENT_BROWSER_DOWNLOAD_PATH. A headed Chromium session with this setting uses managed downloads, and its native download panel may be unable to open files or show them in a folder.",
+        "only": "content"
+      },
+      {
+        "from": "Without `--download-path`, downloads go to a temporary directory that is cleaned up when the browser closes.",
+        "to": "Headless Chromium sessions continue to use managed downloads.",
+        "only": "markdown"
+      },
+      {
+        "from": "Without --download-path, downloads go to a temporary directory that is cleaned up when the browser closes.",
+        "to": "Headless Chromium sessions continue to use managed downloads.",
+        "only": "content"
       }
     ],
     "/configuration": [

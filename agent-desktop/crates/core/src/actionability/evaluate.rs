@@ -1,7 +1,7 @@
 use super::{
-    evidence::ActionabilityEvidence, gates, receives_events::receives_events_check,
-    report::ActionabilityReport, requirements::ActionabilityRequirements,
-    stability::StabilityExpectation, suggestion,
+    evidence::ActionabilityEvidence, foreground::pointer_only_refusal, gates,
+    receives_events::receives_events_check, report::ActionabilityReport,
+    requirements::ActionabilityRequirements, stability::StabilityExpectation, suggestion,
 };
 use crate::{
     AdapterError, ErrorCode,
@@ -172,8 +172,17 @@ fn build_report_with_focus(
         request
     };
     let requirements = ActionabilityRequirements::for_action(&request.action);
-    let pointer_delivery =
+    let mut pointer_delivery =
         requirements.pointer_delivery(&request.action, &evidence.available_actions, request.policy);
+    let semantic_without_bounds = matches!(pointer_delivery, super::PointerDelivery::Physical)
+        && evidence.bounds.is_none()
+        && crate::actions::capability::supports_direct_semantic_pointer_delivery(
+            &request.action,
+            &evidence.available_actions,
+        );
+    if semantic_without_bounds {
+        pointer_delivery = super::PointerDelivery::Semantic;
+    }
     let presentation_point = evidence.bounds.and_then(center_point);
     let mut checks = Vec::new();
     let mut verified_point = None;
@@ -183,8 +192,8 @@ fn build_report_with_focus(
         pointer_delivery,
     );
     if requirements.visible {
-        let requires_geometry =
-            requirements.requires_geometry(request, &evidence.available_actions);
+        let requires_geometry = !semantic_without_bounds
+            && requirements.requires_geometry(request, &evidence.available_actions);
         let visibility = gates::visibility(evidence, requires_geometry, without_pointer);
         if requires_geometry
             && evidence.bounds.is_none()
@@ -192,8 +201,8 @@ fn build_report_with_focus(
                 visibility.status,
                 super::status::ActionabilityStatus::Unknown
             )
-            && let Some((handle, adapter)) = hit_test
-            && let Some(refusal) = adapter.pointer_position_refusal(handle, deadline)
+            && let Some(target) = hit_test
+            && let Some(refusal) = pointer_only_refusal(request, target, deadline)
         {
             return Err(refusal);
         }

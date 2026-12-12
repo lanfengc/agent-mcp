@@ -206,6 +206,10 @@ impl MenuPointer {
                 "The pointer receiver changed before message dispatch",
             )));
         }
+        if payload.kind != WM_LBUTTONUP {
+            crate::system::background::check_target(self.root)
+                .map_err(|error| self.account_for_prior_delivery(error))?;
+        }
         let timeout_ms = deadline.remaining_ms().clamp(1, 2_000) as u32;
         if matches!(payload.kind, WM_LBUTTONDOWN | WM_LBUTTONUP) {
             self.held = payload.press;

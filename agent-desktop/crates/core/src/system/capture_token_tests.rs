@@ -40,7 +40,8 @@ fn round_trips_through_the_opaque_id() {
 
     assert_eq!(decoded.window_id, original.window_id);
     assert_eq!(decoded.process_instance, original.process_instance);
-    assert_eq!(decoded.window_bounds, original.window_bounds);
+    assert_eq!(decoded.frame.window_bounds, original.frame.window_bounds);
+    assert_eq!(decoded.frame.window_dpi, None);
     assert_eq!(decoded.capture_bounds, original.capture_bounds);
     assert_eq!(decoded.image_width, original.image_width);
     assert_eq!(decoded.image_height, original.image_height);

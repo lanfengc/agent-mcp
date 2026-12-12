@@ -817,7 +817,9 @@ fn stop_existing_daemon_for_restart(session: &str) {
 /// Stops a session's daemon without a `close`, so the session's stored
 /// settings stay, the same way a restart stops it.
 pub fn stop_daemon(session: &str) {
-    stop_existing_daemon_for_restart(session);
+    if let Ok(_workspace_guard) = crate::local::workspace::begin_automation(session) {
+        stop_existing_daemon_for_restart(session);
+    }
 }
 
 /// Marks this process's stdout and stderr non-inheritable so a detached child cannot hold a reader's pipes open.
@@ -913,6 +915,7 @@ fn open_lock_file(path: &Path) -> Result<fs::File, String> {
 /// the same session take turns, so one that arrives while another is starting
 /// the daemon attaches to it.
 pub fn ensure_daemon(session: &str, opts: &DaemonOptions) -> Result<DaemonResult, String> {
+    let _workspace_guard = crate::local::workspace::begin_automation(session)?;
     let _lock = SpawnLock::acquire(session)?;
     ensure_daemon_locked(session, opts)
 }

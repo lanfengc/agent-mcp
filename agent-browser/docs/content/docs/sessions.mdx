@@ -39,6 +39,24 @@ Each session has its own:
 - Navigation history
 - Authentication state
 
+## Workspaces
+
+Register a named local session to give it a workspace lifecycle. `workspace create` registers it without launching the browser. `workspace list` shows registered workspaces and whether automation is paused. `workspace switch` returns the registered `session` and `paused` state. Pass that session explicitly to later commands and MCP calls so other clients keep their current session.
+
+```powershell
+agent-browser --session research workspace create
+agent-browser --session research open https://example.com
+agent-browser --session research --json workspace switch
+agent-browser --session research workspace handoff
+agent-browser --session research workspace resume
+```
+
+`workspace handoff` pauses CLI and MCP automation for that workspace and leaves the browser open. A person can continue in a headed window. `workspace resume` allows automation again. After a handoff, take a new snapshot because the user may have changed the page or selected another tab.
+
+`workspace close` closes the browser and removes the workspace registration on success. The persistent browser profile stays on disk. Resume a paused workspace before closing it with this command.
+
+The MCP `tabs` profile exposes `agent_browser_workspace_create`, `agent_browser_workspace_switch`, `agent_browser_workspace_close`, `agent_browser_workspace_list`, `agent_browser_handoff`, and `agent_browser_resume`. Supply the `session` field for each operation except list. Registered independent sessions can also run as parallel [workflow jobs](/commands#workflows).
+
 ## Changing settings on a running session
 
 Each command carries the settings you set for it, whether from a flag, an environment variable, or the config file. The daemon compares them with what the session is running and acts on the difference:

@@ -21,6 +21,13 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod workspaces;
+
+use workspaces::{
+    TOOL_FAST_ACT, TOOL_FAST_OBSERVE, TOOL_HANDOFF, TOOL_RESUME, TOOL_WORKFLOW_RUN,
+    TOOL_WORKSPACE_CLOSE, TOOL_WORKSPACE_CREATE, TOOL_WORKSPACE_LIST, TOOL_WORKSPACE_SWITCH,
+};
+
 const PROTOCOL_VERSION: &str = "2025-11-25";
 const SUPPORTED_PROTOCOL_VERSIONS: &[&str] =
     &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -273,7 +280,7 @@ impl ToolProfile {
             Self::Network => "Network interception, request inspection, HAR capture, headers, credentials, and offline mode.",
             Self::State => "Cookies, storage, auth profiles, saved browser state, sessions, Chrome profiles, and bundled skills.",
             Self::Debug => "Console/errors, highlighting, DevTools, tracing, profiling, accessibility audits, PDF, downloads/uploads, recording, clipboard, plugin registry and plugin command.run, doctor, dashboard, install, upgrade, and chat.",
-            Self::Tabs => "Tab, window, frame, and JavaScript dialog management.",
+            Self::Tabs => "Tabs, windows, frames, JavaScript dialogs, workspaces, and page command batches and workflows.",
             Self::React => "React tree inspection, render recording, Suspense inspection, Web Vitals, SPA pushstate, and init-script removal.",
             Self::Mobile => "Viewport/device/geolocation/media emulation plus touch, swipe, and lower-level mouse tools.",
             Self::Webmcp => "Experimental page-provided WebMCP discovery, invocation, detached results, and cancellation.",
@@ -472,6 +479,16 @@ const DEBUG_PROFILE_TOOLS: &[&str] = &[
 ];
 
 const TABS_PROFILE_TOOLS: &[&str] = &[
+    TOOL_WORKSPACE_CREATE,
+    TOOL_WORKSPACE_SWITCH,
+    TOOL_WORKSPACE_CLOSE,
+    TOOL_WORKSPACE_LIST,
+    TOOL_HANDOFF,
+    TOOL_RESUME,
+    TOOL_FAST_OBSERVE,
+    TOOL_FAST_ACT,
+    TOOL_WORKFLOW_RUN,
+    TOOL_BATCH,
     TOOL_BACK,
     TOOL_FORWARD,
     TOOL_RELOAD,
@@ -1117,6 +1134,7 @@ fn tools() -> Vec<Value> {
         ),
     ];
     tools.extend(parity_tools());
+    tools.extend(workspaces::tool_definitions());
     tools
 }
 
@@ -1154,7 +1172,7 @@ fn parity_tools() -> Vec<Value> {
         tool(
             TOOL_DOWNLOAD,
             "Download file",
-            "Click an element and save the download. Only works with a browser agent-browser launched; rejected over --cdp, --auto-connect, or a provider.",
+            "Click an element and save the download to a path. Requires a locally launched browser. In headed Chromium using native downloads, this moves the file after the browser saves it. To keep the download panel's actions working, use agent_browser_click and agent_browser_wait_for_download without a path.",
             json!({ "selector": selector_schema(), "path": { "type": "string" } }),
             &["selector", "path"],
         ),
@@ -1189,8 +1207,8 @@ fn parity_tools() -> Vec<Value> {
         tool(
             TOOL_WAIT_FOR_DOWNLOAD,
             "Wait for download",
-            "Wait for a browser download. A path is rejected over --cdp, --auto-connect, or a provider.",
-            json!({ "path": { "type": "string", "description": "Optional output path." }, "waitTimeoutMs": wait_timeout_schema() }),
+            "Wait for a download. Omit the path to keep the file in place. The result gives the browser-reported path when available and only confirms completion otherwise. Moving the file requires a locally launched browser and a reported path.",
+            json!({ "path": { "type": "string", "description": "Optional destination to move the downloaded file to." }, "waitTimeoutMs": wait_timeout_schema() }),
             &[],
         ),
         tool(
@@ -1442,9 +1460,10 @@ fn parity_tools() -> Vec<Value> {
         tool(
             TOOL_TAB_NEW,
             "Tab new",
-            "Open a new tab after applying session setup before its first navigation. Rejected labels preserve the current tab's refs and selected frame.",
+            "Open a tab for this session. Set background to keep the selected tab in the browser window. Session setup applies before the first navigation. Rejected labels preserve the current tab's refs and selected frame.",
             json!({
                 "url": { "type": "string" },
+                "background": { "type": "boolean", "description": "Use the new tab for tool calls while keeping the currently displayed tab selected." },
                 "label": {
                     "type": "string",
                     "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
@@ -1453,7 +1472,13 @@ fn parity_tools() -> Vec<Value> {
             }),
             &[],
         ),
-        tool(TOOL_TAB_LIST, "Tab list", "List tabs.", json!({}), &[]),
+        tool(
+            TOOL_TAB_LIST,
+            "Tab list",
+            "List tabs in the current session. Returns an empty list when the session has no browser. CDP sessions refresh titles from responsive documents without switching tabs.",
+            json!({}),
+            &[],
+        ),
         tool(
             TOOL_TAB_SWITCH,
             "Tab switch",
@@ -1792,7 +1817,7 @@ fn parity_tools() -> Vec<Value> {
         tool(
             TOOL_BATCH,
             "Batch",
-            "Run multiple commands sequentially. Unknown commands and subcommands return errors. Only commands that treat -- as the end of options accept it before a dash-leading literal argument inside a command array; other commands may receive -- as data. Set global flags on the batch invocation or MCP server, not inside command arrays. Closing with --all must run outside a batch. A batch containing only get cdp-url commands never launches a browser.",
+            "Run multiple commands sequentially. Without the debug profile, batch accepts only supported page actions whose tools are enabled. Unknown commands and subcommands return errors. Only commands that treat -- as the end of options accept it before a dash-leading literal argument inside a command array. Set global flags on the batch invocation or MCP server. Closing with --all must run outside a batch.",
             json!({ "commands": { "type": "array", "items": { "type": "array", "items": { "type": "string" }, "minItems": 1 }, "minItems": 1 }, "bail": { "type": "boolean" }, "omitCommand": { "type": "boolean", "description": "Replace only command arrays with a stable zero-based input index. Does not make output safe for secrets: errors and response data are unchanged; type echoes typed text, and get value/eval may return input values." } }),
             &["commands"],
         ),
@@ -2276,6 +2301,9 @@ fn is_read_only_tool(name: &str) -> bool {
     matches!(
         name,
         TOOL_SNAPSHOT
+            | TOOL_WORKSPACE_LIST
+            | TOOL_WORKSPACE_SWITCH
+            | TOOL_FAST_OBSERVE
             | TOOL_READ
             | TOOL_WAIT_MS
             | TOOL_WAIT_FOR_SELECTOR
@@ -2333,6 +2361,9 @@ fn is_open_world_tool(name: &str) -> bool {
     !matches!(
         name,
         TOOL_SESSION
+            | TOOL_WORKSPACE_LIST
+            | TOOL_WORKSPACE_SWITCH
+            | TOOL_HANDOFF
             | TOOL_SESSION_LIST
             | TOOL_SESSION_ID
             | TOOL_SESSION_INFO
@@ -2658,7 +2689,16 @@ fn call_tool(params: Option<&Value>, config: &McpConfig) -> Result<Value, Protoc
         TOOL_DIFF_SNAPSHOT => call_diff_snapshot(arguments),
         TOOL_DIFF_SCREENSHOT => call_diff_screenshot(arguments),
         TOOL_DIFF_URL => call_diff_url(arguments),
-        TOOL_BATCH => call_batch(arguments),
+        TOOL_BATCH => call_batch(arguments, config),
+        TOOL_WORKSPACE_CREATE => workspaces::call_workspace(arguments, "create"),
+        TOOL_WORKSPACE_SWITCH => workspaces::call_workspace(arguments, "switch"),
+        TOOL_WORKSPACE_CLOSE => workspaces::call_workspace(arguments, "close"),
+        TOOL_WORKSPACE_LIST => workspaces::call_workspace(arguments, "list"),
+        TOOL_HANDOFF => workspaces::call_workspace(arguments, "handoff"),
+        TOOL_RESUME => workspaces::call_workspace(arguments, "resume"),
+        TOOL_FAST_OBSERVE => workspaces::call_fast_observe(arguments),
+        TOOL_FAST_ACT => workspaces::call_fast_act(arguments, config),
+        TOOL_WORKFLOW_RUN => workspaces::call_workflow(arguments, config),
         TOOL_REACT_TREE => call_react_tree(arguments),
         TOOL_REACT_INSPECT => call_react_inspect(arguments),
         TOOL_REACT_RENDERS_START => call_react_renders_start(arguments),
@@ -3677,6 +3717,10 @@ fn call_wait_flag(
 }
 
 fn call_wait_download(arguments: &Value) -> Result<Value, ProtocolError> {
+    call_cli_tool(arguments, wait_download_args(arguments)?, None)
+}
+
+fn wait_download_args(arguments: &Value) -> Result<Vec<String>, ProtocolError> {
     let mut args = vec!["wait".to_string(), "--download".to_string()];
     if let Some(path) = optional_string(arguments, "path")? {
         args.push(path);
@@ -3685,7 +3729,7 @@ fn call_wait_download(arguments: &Value) -> Result<Value, ProtocolError> {
         args.push("--timeout".to_string());
         args.push(timeout.to_string());
     }
-    call_cli_tool(arguments, args, None)
+    Ok(args)
 }
 
 fn call_screenshot(arguments: &Value) -> Result<Value, ProtocolError> {
@@ -4094,14 +4138,21 @@ fn call_cookies_set_curl(arguments: &Value) -> Result<Value, ProtocolError> {
 }
 
 fn call_tab_new(arguments: &Value) -> Result<Value, ProtocolError> {
+    let (args, literal_start) = tab_new_command_args(arguments)?;
+    call_cli_tool_at(arguments, args, literal_start, None)
+}
+
+fn tab_new_command_args(arguments: &Value) -> Result<LiteralArgs, ProtocolError> {
     let mut options = vec!["tab".to_string(), "new".to_string()];
+    if optional_bool(arguments, "background")?.unwrap_or(false) {
+        options.push("--background".to_string());
+    }
     if let Some(label) = optional_string(arguments, "label")? {
         options.push("--label".to_string());
         options.push(label);
     }
     let url = optional_string(arguments, "url")?;
-    let (args, literal_start) = literal_positionals(options, url.into_iter().collect());
-    call_cli_tool_at(arguments, args, literal_start, None)
+    Ok(literal_positionals(options, url.into_iter().collect()))
 }
 
 fn call_profiler_start(arguments: &Value) -> Result<Value, ProtocolError> {
@@ -4337,7 +4388,7 @@ fn call_diff_url(arguments: &Value) -> Result<Value, ProtocolError> {
     call_cli_tool(arguments, args, None)
 }
 
-fn call_batch(arguments: &Value) -> Result<Value, ProtocolError> {
+fn call_batch(arguments: &Value, config: &McpConfig) -> Result<Value, ProtocolError> {
     let commands_value = optional_value(arguments, "commands")?
         .ok_or_else(|| ProtocolError::invalid_params("commands must be an array"))?;
     let commands = commands_value
@@ -4361,6 +4412,7 @@ fn call_batch(arguments: &Value) -> Result<Value, ProtocolError> {
                     .to_string(),
             );
         }
+        workspaces::validate_restricted_command(&args, config)?;
         parsed_commands.push(args);
     }
     let mut args = vec!["batch".to_string()];
@@ -4978,6 +5030,8 @@ thread_local! {
     /// When set, `run_cli` records argv here instead of spawning a child.
     static RECORDED_ARGV: std::cell::RefCell<Option<Vec<Vec<String>>>> =
         const { std::cell::RefCell::new(None) };
+    static RECORDED_STDIN: std::cell::RefCell<Option<Vec<Option<String>>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Run tools through the CLI, including its trust restrictions on automatically discovered project config.
@@ -4986,7 +5040,12 @@ fn run_cli(args: &[String], stdin_body: Option<String>, timeout_ms: u64) -> Resu
     if let Some(recorded) =
         RECORDED_ARGV.with(|r| r.borrow_mut().as_mut().map(|runs| runs.push(args.to_vec())))
     {
-        let _ = (recorded, &stdin_body, timeout_ms);
+        RECORDED_STDIN.with(|r| {
+            if let Some(runs) = r.borrow_mut().as_mut() {
+                runs.push(stdin_body);
+            }
+        });
+        let _ = (recorded, timeout_ms);
         return Ok(CliRun {
             exit_code: Some(0),
             stdout: "{\"success\":true,\"data\":{}}".to_string(),
@@ -5920,6 +5979,20 @@ mod tests {
     }
 
     #[test]
+    fn background_tab_new_uses_canonical_cli_command() {
+        let arguments = json!({"background": true, "label": "docs", "url": "https://example.com"});
+        let tool = find_tool(TOOL_TAB_NEW).unwrap();
+        assert!(reject_unknown_arguments(TOOL_TAB_NEW, &tool, &arguments).is_ok());
+        let (args, _) = tab_new_command_args(&arguments).unwrap();
+        let flags = crate::flags::parse_flags(&args);
+        let command = crate::commands::parse_command(&args, &flags).unwrap();
+        assert_eq!(command["action"], "tab_new");
+        assert_eq!(command["background"], true);
+        assert_eq!(command["label"], "docs");
+        assert_eq!(command["url"], "https://example.com");
+    }
+
+    #[test]
     fn reject_unknown_arguments_accepts_declared_and_shared_keys() {
         let definition = find_tool(TOOL_CLICK).unwrap();
         let args = json!({"selector": "@e1", "session": "s", "timeoutMs": 5});
@@ -6466,6 +6539,26 @@ mod tests {
             cli,
             ["--json", "webmcp", "invoke", "search", "--frame", "--", "--engine", "chrome",]
         );
+    }
+
+    #[test]
+    fn wait_for_download_uses_the_cli_path_and_timeout() {
+        for (arguments, path) in [
+            (json!({ "waitTimeoutMs": 3000 }), Value::Null),
+            (
+                json!({ "path": "report.csv", "waitTimeoutMs": 3000 }),
+                json!("report.csv"),
+            ),
+        ] {
+            let cli =
+                cli_tool_args(&arguments, wait_download_args(&arguments).unwrap(), None).unwrap();
+            let flags = crate::flags::parse_flags(&cli);
+            let command =
+                crate::commands::parse_command(&crate::flags::clean_args(&cli), &flags).unwrap();
+            assert_eq!(command["action"], "waitfordownload");
+            assert_eq!(command["path"], path);
+            assert_eq!(command["timeout"], 3000);
+        }
     }
 
     #[test]
@@ -8141,7 +8234,12 @@ mod flag_shaped_values {
             for (key, schema) in props.iter().filter(|(k, _)| required.contains(k)) {
                 base.insert(key.clone(), benign(key, schema));
             }
-            let base = Value::Object(base);
+            let mut base = Value::Object(base);
+            if name == TOOL_FAST_ACT {
+                base["command"] = json!(["click", "button"]);
+            } else if name == TOOL_WORKFLOW_RUN {
+                base["steps"] = json!([{ "command": ["click", "button"] }]);
+            }
             let (base_session, base_flags) = match record(&name, &base) {
                 Ok(runs) if !runs.is_empty() => {
                     let flags = crate::flags::parse_flags(&runs[0]);

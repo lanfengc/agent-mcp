@@ -3,9 +3,12 @@
 //! Pure. Core shares the motion, the style and the label placement, but none
 //! of these dimensions. They are defined here and scaled by the session's
 //! style size so a caller that asks for a larger cursor gets a larger
-//! everything.
+//! everything. The label card has its own scale, see [`LABEL_SCALE`].
 
 use agent_desktop_core::{Point, Rect};
+
+/// The label card's scale. `--size` scales the pointer only.
+pub(crate) const LABEL_SCALE: f64 = 1.0;
 
 /// The cursor glyph's box, and the four-point dart drawn inside it, with the
 /// tip at the first point — which is what the pose's position names.

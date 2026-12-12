@@ -32,7 +32,7 @@ If setup blocks the task, read `agent-desktop skills get platform`:
 
 - Windows needs an interactive desktop session and sufficient integrity for the target.
 
-Use `agent-desktop <command> --help` for syntax when you need it.
+Use `agent-desktop <command> --help` for syntax and `agent-desktop version` to match the binary to the skill.
 Permission requests run in a bounded isolated helper. Ask the user before opening
 permission prompts or a visible setup guide.
 
@@ -74,27 +74,35 @@ Attached selector waits usually observe the parent window, not a separate popup.
 A gone match cannot prove that popup closed, and matching text elsewhere can satisfy an appearance wait.
 Use `launch` with a program name or path accepted by the platform. A running
 process or a launch result without `window` does not prove a window is ready.
-`launch --cdp [<port>]` opens a loopback DevTools port on a fresh Chromium-based process and returns `data.cdp`; a running app returns `ACTION_FAILED`, so `close-app` first.
+`launch <program> --cdp [<port>]` opens a loopback DevTools port on a fresh Chromium-based process and returns `data.cdp`; a running app returns `ACTION_FAILED`. A `cdp_endpoint_unavailable` error can leave the launched process running. Check its identity before closing it.
 agent-desktop never talks to the port: hand it to a CDP client. While the port is open, any local process can control the app's web contents, including processes of other accounts on the same machine, because the DevTools port has no authentication.
-Request `--cdp` only for the step that needs it. `close-app` ends the exposure. `launch` returns when a window is seen, when the launched process and everything it started have exited without one, or at the timeout. A launcher that hands its work to another process ends the wait with `delivered_unverified`, no `window` and a `suggestion` that points at `list-windows`. By default `launch` attaches to a running instance and sends nothing. An attached result carries the pid of an instance this call did not start; never close it as your own. `--no-attach` returns `ACTION_FAILED`, `not_delivered`, with the running pids when an instance already runs. `--arg` values that start with `-` need `--arg=<value>`. A launch with arguments never attaches silently: Windows starts the program so it can forward them. A graceful `close-app` stops on an open save prompt with `ACTION_FAILED`. Answer the prompt or use `--force` when the user accepts losing unsaved work. An unconfirmed window focus is `ACTION_FAILED` with `check: window_active`, `not_delivered`; bring the window forward and retry when foreground access is authorized. Read the Windows platform skill for the available background key routes.
+Request `--cdp` only for the step that needs it. `close-app` ends the exposure. `launch` returns when a window is seen, when the launched process and everything it started have exited without one, or at the timeout. A launcher that hands its work to another process ends the wait with `delivered_unverified`, no `window` and a `suggestion` that points at `list-windows`. By default `launch` attaches to a running instance and sends nothing. An attached result carries the pid of an instance this call did not start; never close it as your own. `--no-attach` returns `ACTION_FAILED`, `not_delivered`, with the running pids when an instance already runs. `--arg` values that start with `-` need `--arg=<value>`. A launch with arguments never attaches silently: Windows starts the program so it can forward them. A graceful `close-app` can time out on a save prompt. Check `details.cause` for `dialog_pending` and inspect `details.sheets`. Answer the prompt or use `--force` when the user accepts losing unsaved work. An unconfirmed window focus is `ACTION_FAILED` with `check: window_active`, `not_delivered`; bring the window forward and retry when foreground access is authorized. Read the Windows platform skill for the available background key routes.
 
 ## Workflows
 
+- Use `list-apps` to identify the process and `list-windows` to choose its window. For a tree or menu, prefer `expand` and `collapse` to repeated clicks. Use `double-click` or `triple-click` only when the application needs that gesture.
 - Fewer round trips: when you already know the next steps, send them in one `batch`,
   for example `agent-desktop batch '[{"command":"click","args":{"ref_id":"@s8f3k2p9:e5"}},{"command":"wait","args":{"text":"<text>","app":"<app>","timeout":3000}}]'`.
   Entry args mirror the CLI arguments, with `ref_id` for the ref; an unknown field fails with `INVALID_ARGS` naming the accepted ones. `batch` runs sequential steps in one process, but outer `ok: true`
   and exit 0 can include failures. Read each entry's `ok`, even with `--stop-on-error`,
-  which stops later steps after a failure.
+  which stops later steps after a failure. A batch `launch` takes arguments in the nested `args` array, as in `{"command":"launch","args":{"app":"<app>","args":["<value>"]}}`.
 - Lifecycle verification: put an action immediately before its event `wait` in the same
   batch so the baseline is captured before the action; a later event wait can miss an
   already-completed transition. A surface a click opens late is a state: `wait --surface <kind> --app <app>`.
+  If an event wait returns `details.retryable: false`, the event may have happened before its baseline. Check state with `wait --window`, `wait --surface`, or `list-windows`. A duration-only wait needs no permissions. Mixing options from different modes returns `INVALID_ARGS`.
+  A timeout with `details.last_error.code: APP_NOT_FOUND` means the target exited or never registered.
+  For `wait --element <ref> --predicate actionable`, the default action is a click. For text input, specify `--action type`, `set-value`, or `clear`.
+- When several instances match, use `--window-id` from `list-windows` with `wait` for text, menus, or surfaces, `list-surfaces`, or `close-app`. The window identifies the app instance. Check the other windows it owns before closing it. Use `--timeout-ms` to bound `get` and `is`.
 - Targeting: use `find` when the role or name is known; explore a large window with
   a skeleton snapshot and a `--root` drill.
 - Tables: a table node reports `row_count` and `column_count`; a skeleton keeps it as one
   node, so drill it with `--root`. `set-value` on a cell that lists `SetValue` writes the
-  cell; read it again to verify. The platform skill says how cells are addressed.
+  cell; read it again to verify. A cell ref can become stale when its text changes, including after your own write. Find the cell again.
+- By default `type` reads back text and reports `details.typing` with the chunk count, confirmed UTF-16 units, echo status, and median echo latency when available. A contradiction stops retyping. On `TEXT_DROPPED`, read the field before resuming after the confirmed prefix. A one-shot write can report `unavailable`. Setting `--interval-ms` disables echo pacing.
+- `agent-desktop mcp` exposes each command as a tool over stdio. A server started without `--session` uses the session created by `desktop_session_start` until `desktop_session_end` or exit.
+- `focus-window` requires headed mode. Check the Windows skill before using `minimize`, `maximize`, `restore`, `move-window`, `resize-window`, `scroll`, or `scroll-to`. Window sizes are physical pixels.
 - Parallel tasks: create a session per task with `session start` and pass `--session`
-  or `AGENT_DESKTOP_SESSION` to every command. Each agent uses refs from its own snapshots.
+  or `AGENT_DESKTOP_SESSION` to every command. Each agent uses refs from its own snapshots. The `session` command manages scopes. A shared session holds at most 128 snapshots. Frequent observations can evict another agent's refs.
 - Concurrency: read-only observations of independent targets can run in parallel;
   actions take turns under the interaction lease. The caller must serialize multi-step
   edits to the same window because the lease does not make a workflow atomic.
@@ -102,7 +110,7 @@ Request `--cdp` only for the step that needs it. `close-app` ends the exposure. 
   presentation only, sends no input, and needs no `--headed`.
 - Several cursors: add `--multi-agent` when starting a cursor session and pass a distinct
   `--agent-id` per agent on its commands; this does not change session or ref ownership.
-- Review afterwards: sessions trace by default; inspect the session with `trace show`
+- Review afterwards: sessions trace by default; inspect the session with `trace` (`trace show`)
   or make a self-contained viewer with `trace export`.
 - Launch takes `--arg <value>` (repeatable; `--arg=-x` for a leading `-`), `--env KEY=VALUE` (no repeated key) and `--cwd <dir>`.
   `wait --window <title>` needs part of the title; with none, put `wait --event window-opened --app "<app>"` after the opener in one batch.
@@ -130,6 +138,7 @@ instance survives. Without a native element token, identity must be unique in th
 whole window, or inside the nearest ancestor that is unique (a cell inside its
 row), at capture and resolution. Values and bounds are not identity.
 
+- `TREE_TOO_LARGE` means the snapshot ref map exceeds 1 MB. Try `snapshot --skeleton`, then drill into a single subtree with `--root`. Lowering `--max-depth` only helps if the tree is deep.
 - `STALE_REF` means no matching live element or a stale native token. Observe again.
 - `AMBIGUOUS_TARGET` means multiple matches or unproven capture identity. Identical
   twins that no unique ancestor separates stay ambiguous after another snapshot or
@@ -157,8 +166,10 @@ is unsafe or missing, read live state first and never repeat an action blindly; 
 
 Held input fails closed: `key-down`, `key-up`, `mouse-down`, and `mouse-up` cannot
 hold input across CLI calls until daemon-owned release exists. They return
-`ACTION_NOT_SUPPORTED`; headless mouse holds return `POLICY_DENIED` first.
-Use atomic input commands instead, subject to the same headless rule.
+`ACTION_NOT_SUPPORTED` with `not_delivered`.
+Use `mouse-click`, `hover`, `mouse-move`, `mouse-wheel`, or `drag` for a complete gesture. See the Windows skill for the window message routes, `hover-click`, and `menu-select`.
+For a semantic click at a visible point measured from the window frame, use `mouse-click --window-id <id> --window-xy X,Y`. A covered point fails before delivery. Use side-specific modifiers such as `lctrl` or `rshift` with `press`.
+Use `list-displays` for display geometry and `open-system-surface` for shell surfaces. The clipboard commands are `clipboard-get`, `clipboard-set`, and `clipboard-clear`.
 
 Do not bypass a blocked shortcut with `--force` unless the user authorized its
 effect. Notification indices are positions, not identities: list again and copy

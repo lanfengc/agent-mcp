@@ -42,10 +42,10 @@ pub fn execute(
     let window = super::mouse_click_background::resolve_window(&args.window_id, adapter, deadline)?;
     let point = super::mouse_click_background::resolve_point(
         args.capture_id.as_deref(),
-        args.event.point.x,
-        args.event.point.y,
+        (args.event.point.x, args.event.point.y),
         args.max_capture_age_ms,
         &window,
+        adapter,
     )?;
     let mut request = json!({ "window_id": window.id, "dx": delta_x, "dy": delta_y });
     if args.client {

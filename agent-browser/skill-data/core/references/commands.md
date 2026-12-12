@@ -58,6 +58,29 @@ agent-browser batch "open https://example.com" "screenshot body -- --draft.png"
 
 With `--json`, `--omit-command` replaces each `command` array with a stable zero-based `index` field on success, failure, or `--bail`; default output is unchanged. This only removes command arrays and does not make output safe for secrets. Errors and response data are unchanged: `type` echoes typed text, and `get value`/`eval` may return input values. The MCP `agent_browser_batch` tool accepts `omitCommand: true`.
 
+## Fast observe and act
+
+Use `fast-observe` for a compact interactive snapshot with deltas. `fast-act` takes one page command as a JSON argument array on stdin and observes the result in the same call. Both take `--full` for a complete compact interactive snapshot.
+
+```powershell
+agent-browser --session research fast-observe
+'["click","@e1"]' | agent-browser --session research fast-act
+```
+
+If `fast-act` returns `data.actionCompleted: true` and `data.observation: null`, the action succeeded. Run `fast-observe` to recover the snapshot. For an uncertain action outcome, inspect fresh state before deciding whether to repeat it. MCP equivalents are `agent_browser_fast_observe` and `agent_browser_fast_act`, with `session`, optional `full`, and `command` for fast act.
+
+Dashboard chat accepts `fast-observe` and `fast-observe --full`. Use the CLI or typed MCP tools for workspace management and for `fast-act` and `workflow run`, which need JSON on stdin when run from the CLI.
+
+## Workflows
+
+Pipe a plan to `agent-browser --session research --json workflow run`. Use `{"steps":[{"command":["get","title"]}]}` for one session or `jobs` with two to four registered, distinct workspace sessions and a `steps` array per job. Workflows accept supported page commands, `{"repeat":n,"steps":[...]}` with counts from 1 to 20, and `{"if":{"pointer":"/visible","equals":true},"then":[...],"else":[...]}`. A condition reads the previous command's successful result. `else` can be omitted. A missing value at the pointer stops that job.
+
+Parallel jobs require independent local profiles. Omit shared profile, restore, state, CDP, auto-connect, and provider settings. The runner validates the plan before sending commands. A failed step stops its job. Read the successful steps and `attempted` flags before retrying anything. For workspace registration and handoff, see [Session management](session-management.md#workspaces).
+
+The runner checks each job's running daemon for existing settings as well. If you get `workspace_not_isolated`, check for an attached browser or shared profile. A daemon started by an older version also fails this check. Close that session normally with `agent-browser --session NAME close`, then reopen it with the current binary before retrying the job.
+
+Run the same plan through `agent_browser_workflow_run` with `steps` or `jobs`. With MCP profiles other than `debug` or `all`, `agent_browser_batch`, `agent_browser_workflow_run`, and `agent_browser_fast_act` accept only supported page commands whose tools are enabled by the active profiles.
+
 ## Snapshot (page analysis)
 
 ```bash
@@ -206,6 +229,12 @@ For selector waits, `--state` accepts `visible`, `hidden`, `attached`, or `detac
 After a page-changing action, prefer the selector, text, URL, or JavaScript condition that represents the result you need. Use a lifecycle wait when the lifecycle event is the milestone. `networkidle` is also supported, but use it only for pages known to become quiet because SSE, WebSockets, polling, and long-polling can keep it from resolving.
 
 A load-state wait runs for its whole timeout budget, taken from `--timeout` or `AGENT_BROWSER_DEFAULT_TIMEOUT`, and returns an error when it expires.
+
+## Downloads
+
+For a local headed Chromium session without `--download-path`, trigger a native download with `click` and run `wait --download` without a destination. The file stays where the browser saved it, so its downloads panel can still open it or show its folder. The wait returns the reported path when available and `data.completed: true` in JSON when only completion is known.
+
+Use `download <selector> <path>` to click and save to a specific path or `wait --download <path>` to move a completed download. In native mode the browser saves the file first, and moving it leaves the downloads panel pointing at the original location. Use a locally launched browser for either command with a destination. Set `--download-path` or `AGENT_BROWSER_DOWNLOAD_PATH` to use a directory managed by agent-browser.
 
 ## Mouse Control
 
@@ -359,6 +388,10 @@ agent-browser tab close docs             # close by label
 Labels are never auto-generated, never rewritten on navigation, and must be unique within a session. A label starts with a letter and contains only letters, digits, `-`, or `_`, and cannot use the reserved `t<N>` or `T<N>` tab-id form. Rejected labels preserve the current tab's refs and selected frame. To interact with another tab, switch to it first: the daemon maintains a single active tab, so refs (`@eN`) belong to the tab that was active when the snapshot ran.
 
 Tabs opened through `tab new` or `click --new-tab` inherit the session's setup before their first document loads: user agent, `set headers`, `set credentials`, origin-scoped `--headers`, init scripts, `route` rules, and emulation overrides (color scheme, timezone, locale, geolocation, offline). Turning offline mode off or setting headers to `{}` restores the default setup for future tabs.
+
+In CDP sessions, `tab list` refreshes titles from responsive documents without switching tabs and keeps the last known title when a tab cannot be read.
+
+`tab list` returns an empty list when the session has no browser. Use `open`, `tab new`, or `connect` to start using the session. Run `tab new --background [url]` or call `agent_browser_tab_new` with `background: true` to leave the displayed tab selected and make the new tab the target of tool calls. The first visible window can still gain focus if the browser activates itself.
 
 `tab list --json` also reports each tab's CDP `targetId`, accepted anywhere a tab ref is accepted (`tab <targetId>`, `tab close <targetId>`). Target ids stay stable across daemon restarts, unlike `t<N>` ids, which are per-daemon counters. With `--pin-tab` the session is pinned to its bound tab: if that tab is closed, commands fail with a `tab_gone` error instead of falling back to another tab, and `tab new` or `tab list` recover. JSON errors include `code: "tab_gone"` and a recovery object with `data.targetId` plus optional sanitized `data.lastUrl`; batch uses `result` for the same object.
 
@@ -556,7 +589,7 @@ Profiles:
 - `network` - Network routes, request inspection, HAR, headers, credentials, offline
 - `state` - Cookies, storage, auth, saved state, sessions, profiles, skills
 - `debug` - Console/errors, tracing, profiling, recording, a11y audit, clipboard, plugins, doctor, dashboard, install, upgrade, chat, diff, batch, confirm/deny
-- `tabs` - Back/forward/reload, tabs, windows, frames, dialogs
+- `tabs` - Back/forward/reload, tabs, windows, frames, dialogs, workspaces, fast observe and act, and restricted batch and workflows
 - `react` - React tree/inspect/renders/suspense, vitals, pushstate
 - `mobile` - Viewport/device/geolocation/media, touch, swipe, mouse, keyboard
 - `all` - Every MCP tool, including the full typed CLI parity surface

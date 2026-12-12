@@ -38,10 +38,10 @@ pub fn execute(
     let window = resolve_window(&args.window_id, adapter, deadline)?;
     let point = resolve_point(
         args.capture_id.as_deref(),
-        args.x,
-        args.y,
+        (args.x, args.y),
         args.max_capture_age_ms,
         &window,
+        adapter,
     )?;
     let mut request = json!({
         "window_id": window.id,
@@ -108,10 +108,10 @@ pub(super) fn resolve_window(
 
 pub(super) fn resolve_point(
     capture_id: Option<&str>,
-    x: f64,
-    y: f64,
+    (x, y): (f64, f64),
     max_capture_age_ms: u64,
     window: &WindowInfo,
+    adapter: &dyn PlatformAdapter,
 ) -> Result<Point, AppError> {
     let Some(capture_id) = capture_id else {
         let point = Point { x, y };
@@ -130,7 +130,12 @@ pub(super) fn resolve_point(
     if token.age_ms() > max_capture_age_ms {
         return Err(stale_capture("The capture is older than allowed", capture_id).into());
     }
-    if window.bounds != Some(token.window_bounds) {
+    if let Some(dpi) = token.frame.window_dpi
+        && adapter.window_dpi(window) != Some(dpi)
+    {
+        return Err(stale_capture("The window DPI changed since the capture", capture_id).into());
+    }
+    if window.bounds != Some(token.frame.window_bounds) {
         return Err(
             stale_capture("The window moved or resized since the capture", capture_id).into(),
         );

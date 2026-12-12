@@ -5686,6 +5686,62 @@ async fn e2e_tabs() {
     assert_success(&resp);
 }
 
+#[tokio::test]
+#[ignore]
+async fn e2e_background_tab_new_preserves_the_visible_tab() {
+    let mut state = DaemonState::new();
+    let url = "data:text/html,<title>Initial task</title>";
+    let first = execute_command(
+        &json!({
+            "id": "first",
+            "action": "tab_new",
+            "url": url,
+            "label": "task",
+            "background": true
+        }),
+        &mut state,
+    )
+    .await;
+    assert_success(&first);
+    assert_eq!(get_data(&first)["total"], 1, "{first}");
+    assert_eq!(get_data(&first)["label"], "task");
+    assert_evaluate(
+        &mut state,
+        "first-title",
+        "document.title",
+        json!("Initial task"),
+    )
+    .await;
+
+    let background = execute_command(
+        &json!({
+            "id": "next",
+            "action": "tab_new",
+            "url": "data:text/html,<title>Second task</title>",
+            "background": true
+        }),
+        &mut state,
+    )
+    .await;
+    assert_success(&background);
+    assert_eq!(get_data(&background)["total"], 2);
+    assert_evaluate(
+        &mut state,
+        "second-visibility",
+        "[document.title, document.visibilityState]",
+        json!(["Second task", "hidden"]),
+    )
+    .await;
+    let tabs = execute_command(&json!({"id": "tab-list", "action": "tab_list"}), &mut state).await;
+    assert_success(&tabs);
+    assert_eq!(
+        get_data(&tabs)["tabs"][0]["targetId"],
+        get_data(&first)["targetId"]
+    );
+    assert_eq!(get_data(&tabs)["tabs"][0]["url"], url);
+    assert_success(&execute_command(&json!({"id": "close", "action": "close"}), &mut state).await);
+}
+
 /// A live tab keeps its timers running behind another tab, and goes back to
 /// the browser's throttling when asked.
 #[tokio::test]

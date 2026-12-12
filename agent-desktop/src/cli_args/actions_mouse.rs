@@ -1,4 +1,6 @@
 use super::default_ref_timeout_ms;
+use crate::cli_args::point::parse_xy;
+use agent_desktop_core::AppError;
 use clap::{Args, Parser};
 use serde::Deserialize;
 
@@ -147,9 +149,19 @@ pub(crate) struct MouseMoveArgs {
 pub(crate) struct MouseClickArgs {
     #[arg(
         long,
+        required_unless_present = "window_xy",
+        conflicts_with = "window_xy",
         help = "Coordinates as x,y: screen pixels by default, window client pixels with --client, or image pixels with --capture-id; write a negative value with = (--xy=-100,50)"
     )]
-    pub xy: String,
+    pub xy: Option<String>,
+    #[arg(
+        long,
+        requires = "window_id",
+        conflicts_with_all = ["background", "capture_id", "client", "restore_minimized", "cursor_fallback", "semantic"],
+        help = "Click a visible control at x,y pixels from the window's top-left corner using UI Automation. Requires --window-id and a single left click without modifiers."
+    )]
+    #[serde(default)]
+    pub window_xy: Option<String>,
     #[arg(
         long,
         default_value = "left",
@@ -163,13 +175,41 @@ pub(crate) struct MouseClickArgs {
     #[arg(
         long,
         value_name = "MODIFIER",
-        help = "Held modifiers: shift, meta, ctrl, alt (repeatable; cmd is accepted); rejected with --background"
+        help = "Modifiers for a headed screen click: shift, meta, ctrl, alt or a side-specific name such as rctrl (repeatable)"
     )]
     #[serde(default)]
     pub modifiers: Vec<String>,
     #[command(flatten)]
     #[serde(flatten)]
     pub background: BackgroundClickFlags,
+}
+
+impl MouseClickArgs {
+    pub(crate) fn resolved_point(&self) -> Result<(f64, f64, Option<String>), AppError> {
+        match (&self.xy, &self.window_xy) {
+            (Some(xy), None) => {
+                if self.background.window_id.is_none() && self.background.has_delivery_options() {
+                    return Err(AppError::invalid_input_with_suggestion(
+                        "Background click options require --window-id",
+                        "Pass the target window id from list-windows.",
+                    ));
+                }
+                let (x, y) = parse_xy(xy)?;
+                Ok((x, y, None))
+            }
+            (None, Some(xy)) if !self.background.has_delivery_options() => {
+                let window_id =
+                    self.background.window_id.as_ref().ok_or_else(|| {
+                        AppError::invalid_input("--window-xy requires --window-id")
+                    })?;
+                let (x, y) = parse_xy(xy)?;
+                Ok((x, y, Some(window_id.clone())))
+            }
+            _ => Err(AppError::invalid_input(
+                "Use --xy, or use --window-id with --window-xy and no additional background flags",
+            )),
+        }
+    }
 }
 
 #[derive(Args, Debug, Deserialize)]
@@ -183,7 +223,7 @@ pub(crate) struct BackgroundClickFlags {
     pub background: bool,
     #[arg(
         long = "window-id",
-        help = "Target window from list-windows; specifying it delivers this click in the background"
+        help = "Target window from list-windows. Use --xy for window messages or --window-xy for an accessibility click."
     )]
     #[serde(default)]
     pub window_id: Option<String>,
@@ -217,6 +257,17 @@ pub(crate) struct BackgroundClickFlags {
     )]
     #[serde(default)]
     pub semantic: bool,
+}
+
+impl BackgroundClickFlags {
+    fn has_delivery_options(&self) -> bool {
+        self.background
+            || self.capture_id.is_some()
+            || self.client
+            || self.restore_minimized
+            || self.cursor_fallback
+            || self.semantic
+    }
 }
 
 #[derive(Parser, Debug, Deserialize)]

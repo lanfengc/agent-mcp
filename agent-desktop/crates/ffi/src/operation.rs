@@ -7,8 +7,7 @@ pub(crate) fn deadline() -> Result<Deadline, AdapterError> {
 }
 
 pub(crate) fn lease(adapter: &dyn PlatformAdapter) -> Result<InteractionLease, AdapterError> {
-    let deadline = deadline()?;
-    adapter.acquire_interaction_lease(deadline)
+    adapter.acquire_interaction_lease(deadline()?)
 }
 
 macro_rules! operation_deadline {

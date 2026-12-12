@@ -153,6 +153,13 @@ fn run_readback_action(
         }
         result
     });
+    let execution = match execution {
+        Ok(result) => match typing::finish_if_echo(result, &action, adapter, handle, deadline) {
+            std::ops::ControlFlow::Break(done) => return Ok(done),
+            std::ops::ControlFlow::Continue(result) => Ok(result),
+        },
+        Err(error) => Err(error),
+    };
     if execution
         .as_ref()
         .is_err_and(|error| error.disposition == DeliverySemantics::not_delivered())
@@ -199,7 +206,10 @@ fn run_readback_action(
             return Err(error);
         }
     };
-    let observed = observed.map_err(|error| verification_error(&result, None, error))?;
+    let observed = match observed {
+        Ok(observed) => observed,
+        Err(error) => return replaced::target_replaced_or_error(result, error),
+    };
     let verified = matches_postcondition(
         &action,
         before.as_ref(),
@@ -296,7 +306,7 @@ fn matches_postcondition(
         Action::Clear => state.value.as_deref().map(str::is_empty),
         Action::TypeText(_) => expected_text
             .zip(state.value.as_deref())
-            .map(|(expected, value)| expected == value),
+            .map(|(expected, value)| crate::value_matches(&state.role, expected, Some(value))),
         Action::Check | Action::Uncheck => {
             checked(observed).map(|value| value == matches!(action, Action::Check))
         }
@@ -373,6 +383,11 @@ fn verification_error(
         .with_disposition(disposition)
         .with_details(details.into())
 }
+
+#[path = "post_action_replaced.rs"]
+mod replaced;
+#[path = "post_action_typing.rs"]
+mod typing;
 
 #[cfg(test)]
 #[path = "post_action_tests.rs"]

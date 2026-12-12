@@ -27,15 +27,17 @@ agent-desktop press --text "A中😀" --window-id w-123 --receiver-hwnd w-456
     <tr><td><code>--app NAME</code></td><td>focused window</td><td>Send the keys to this application. With <code>--headed</code>, its window is focused first. Several instances with the same name return <code>AMBIGUOUS_TARGET</code>.</td></tr>
     <tr><td><code>--window-id ID</code></td><td>none</td><td>Target this window from <code>list-windows</code>. In headless mode, bare named keys use background delivery.</td></tr>
     <tr><td><code>--text TEXT</code></td><td>none</td><td>Post 1 to 10,000 UTF-16 units to the named window's keyboard receiver. Requires <code>--window-id</code>.</td></tr>
-    <tr><td><code>--receiver-hwnd HWND</code></td><td>window's identified focus control</td><td>Use a child HWND returned as <code>target_hwnd</code> by a fresh background click when no focus control can be identified. The HWND must still be inside the named window.</td></tr>
+    <tr><td><code>--receiver-hwnd HWND</code></td><td>window's identified focus control</td><td>Use the HWND returned as <code>target_hwnd</code> by a fresh background click on the intended control. Required for <code>--text</code> in background-only mode. The HWND must still belong to the named window.</td></tr>
     <tr><td><code>--background</code></td><td>automatic for bare named keys and text with <code>--window-id</code></td><td>Explicitly request window-message delivery. Modifier chords and character keys are refused. Cannot be combined with <code>--headed</code>.</td></tr>
     <tr><td><code>--force</code></td><td>off</td><td>Send a combo the platform blocks as dangerous, such as a quit or lock shortcut.</td></tr>
   </tbody>
 </table>
 
-The combo is lowercased and stripped of spaces, so `Ctrl + A` is `ctrl+a`. Modifiers are `meta` (aliases `cmd`, `command`, `super`, `win`: the Windows key), `ctrl` (`control`), `alt` (`option`), and `shift`. A bare uppercase letter adds Shift. Key names that work on Windows are `return`, `escape`, `tab`, `space`, `delete`, `up`, `down`, `left`, `right`, and `f1` to `f12`. Copy is `ctrl+c`.
+The combo is lowercased and stripped of spaces, so `Ctrl + A` is `ctrl+a`. Modifiers are `meta` (aliases `cmd`, `command`, `super`, `win`: the Windows key), `ctrl` (`control`), `alt` (`option`), and `shift`. In headed delivery, use side-specific modifiers such as `lwin`, `ralt`, `lctrl`, and `rshift` to press one physical key. A combo such as `lwin+rwin` holds both Windows keys. Side-specific modifiers do not use menu shortcuts. A bare uppercase letter adds Shift. Key names that work on Windows are `return`, `escape`, `tab`, `space`, `delete`, `up`, `down`, `left`, `right`, and `f1` to `f12`. Copy is `ctrl+c`.
 
-The background route supports bare `return`, `escape`, `tab`, `space`, `backspace`, `forwarddelete`, arrows, `home`, `end`, `pageup`, `pagedown`, and `f1` to `f12`. It posts `WM_KEYDOWN` and `WM_KEYUP` to the named window or its focused child. `--text` posts `WM_CHAR` UTF-16 units to an identified receiver. It returns `ACTION_NOT_SUPPORTED` before delivery when no receiver can be identified and none was provided. The tool does not activate the target window or use the physical keyboard. In MCP, `desktop_press` accepts `combo` or `text`, plus `window_id` and optional `receiver_hwnd`.
+The background route supports bare `return`, `escape`, `tab`, `space`, `backspace`, `forwarddelete`, arrows, `home`, `end`, `pageup`, `pagedown`, and `f1` to `f12`. It posts `WM_KEYDOWN` and `WM_KEYUP` to the named window or its focused child. `--text` posts `WM_CHAR` UTF-16 units to an identified receiver. In ordinary mode it returns `ACTION_NOT_SUPPORTED` when no text receiver can be identified and none was provided.
+
+In [background-only mode](/desktop/configuration#background-only-mode), `press --text` requires an explicit receiver and keeps using it even if focus changes. A bare named key without an explicit receiver requires a focus control in the target window that still holds that window's keyboard focus before delivery. In MCP, `desktop_press` accepts `combo` or `text`, along with `window_id` and `receiver_hwnd`.
 
 Modifier chords and character keys keep their focused-key route unless `--background` is explicit, in which case unsupported combinations are refused. An unscoped press, with neither `--app` nor `--window-id`, needs `--headed`, because it sends keys to whichever window has focus. The result is `delivered_unverified`, because a posted message or physical key dispatch does not prove the app changed:
 
@@ -58,7 +60,7 @@ Errors specific to `press`:
 
 - `INVALID_ARGS`: a malformed combo, unsupported background key, empty text, text over 10,000 UTF-16 units, or text containing NUL. Nothing is sent.
 - `ACTION_NOT_SUPPORTED`: background text has no identified focus control or explicit receiver. Nothing is sent.
-- `STALE_REF`: `--receiver-hwnd` no longer names a window inside `--window-id`. Nothing is sent.
+- `STALE_REF` means the receiver no longer belongs to the named window or was unavailable when the tool checked it. Read the delivery disposition before retrying because part of a text string may already have been sent.
 - `POLICY_DENIED`: the platform blocks the combo. The disposition is `not_delivered`. Pass `--force` only when you mean it.
 - `POLICY_DENIED`: an unscoped press without `--headed`. Nothing is sent. Add `--app` or `--window-id`, or pass `--headed`.
 - `ACTION_FAILED` for a focused-key press to an app whose window is not active. Nothing is sent. Name a window for a supported background key, or pass `--headed` if focus changes are permitted.

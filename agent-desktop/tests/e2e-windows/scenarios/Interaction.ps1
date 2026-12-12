@@ -3,10 +3,7 @@
 <#
     Interaction.ps1 - U9 approach items 3-6: every interaction command
     behaves as the Windows contract says, in the headless semantic tier, the
-    headless refusal tier and the headed physical tier. Every envelope shape
-    below was read from a live run against this fixture and binary - three
-    disagree with the plan text as written, corrected here and cited in the
-    sub-phase report:
+    headless refusal tier and the headed physical tier. These envelopes were read from a live run against this fixture and binary:
       - `select` has no CLI ref-target form; option-picker's `ComboBox`
         advertises only SetValue/SetFocus (ACTION_NOT_SUPPORTED for
         `select`), so its headless leg drives `set-value` and reads the

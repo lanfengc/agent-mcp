@@ -1,8 +1,7 @@
 use agent_desktop_core::{
-    AccessibilityNode, ActionOps, AdapterError, Deadline, ElementState, InteractionLease,
-    LiveElement, NativeHandle, ObservationOps, ObservationRequest, ObservationRoot,
-    ProcessIdentity, Rect, RefEntry, SnapshotSurface, SurfaceInfo, TreeOptions, WindowFilter,
-    WindowInfo,
+    AccessibilityNode, AdapterError, Deadline, ElementState, LiveElement, NativeHandle,
+    ObservationOps, ObservationRequest, ObservationRoot, ProcessIdentity, Rect, RefEntry,
+    SnapshotSurface, SurfaceInfo, TreeOptions, WindowFilter, WindowInfo,
 };
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -132,7 +131,9 @@ impl ObservationOps for WindowsAdapter {
     /// read (`crate::tree::live_read`), which corroborates the verified
     /// process token before answering and fails retryable when an essential
     /// slot could not be read, and a dead provider token never satisfies
-    /// completeness (A14-9).
+    /// completeness (A14-9). Only the readers that return the value settle a
+    /// `TextPattern` control's document text; the value-free element read,
+    /// bounds, state and actions read without it.
     fn get_live_value(
         &self,
         handle: &NativeHandle,
@@ -183,7 +184,7 @@ impl ObservationOps for WindowsAdapter {
         handle: &NativeHandle,
         deadline: Deadline,
     ) -> Result<Option<ElementState>, AdapterError> {
-        let read = crate::tree::live_read::read_live_element(handle, deadline)?;
+        let read = crate::tree::live_read::read_live_element_without_value(handle, deadline)?;
         Ok(Some(crate::tree::live_read::live_state(&read)?))
     }
 
@@ -192,7 +193,7 @@ impl ObservationOps for WindowsAdapter {
         handle: &NativeHandle,
         deadline: Deadline,
     ) -> Result<Option<Vec<String>>, AdapterError> {
-        let read = crate::tree::live_read::read_live_element(handle, deadline)?;
+        let read = crate::tree::live_read::read_live_element_without_value(handle, deadline)?;
         Ok(Some(crate::tree::live_read::live_actions(&read)?))
     }
 
@@ -202,6 +203,18 @@ impl ObservationOps for WindowsAdapter {
         deadline: Deadline,
     ) -> Result<LiveElement, AdapterError> {
         let read = crate::tree::live_read::read_live_element(handle, deadline)?;
+        crate::tree::live_read::live_element(&read)
+    }
+
+    /// The actionability preflight reads this, so a document the value read
+    /// cannot settle - a `TextPattern` control whose document range failed or
+    /// ran out of budget - never refuses a click, type or focus.
+    fn get_live_element_without_value(
+        &self,
+        handle: &NativeHandle,
+        deadline: Deadline,
+    ) -> Result<LiveElement, AdapterError> {
+        let read = crate::tree::live_read::read_live_element_without_value(handle, deadline)?;
         crate::tree::live_read::live_element(&read)
     }
 
@@ -218,7 +231,7 @@ impl ObservationOps for WindowsAdapter {
         handle: &NativeHandle,
         deadline: Deadline,
     ) -> Result<Option<Rect>, AdapterError> {
-        let read = crate::tree::live_read::read_live_element(handle, deadline)?;
+        let read = crate::tree::live_read::read_live_element_without_value(handle, deadline)?;
         Ok(crate::tree::live_read::live_bounds(&read))
     }
 
@@ -229,6 +242,12 @@ impl ObservationOps for WindowsAdapter {
         deadline: Deadline,
     ) -> Result<agent_desktop_core::adapter::hit_test::HitTestResult, AdapterError> {
         crate::tree::hit_test::hit_test_impl(handle, point, deadline)
+    }
+
+    fn window_dpi(&self, window: &WindowInfo) -> Option<u32> {
+        let hwnd = crate::system::window::window_ops::parse_handle(&window.id);
+        let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
+        (dpi != 0).then_some(dpi)
     }
 
     fn list_windows(
@@ -273,40 +292,5 @@ impl ObservationOps for WindowsAdapter {
     ) -> Result<WindowInfo, AdapterError> {
         crate::system::shell::shell_surface::resolve_surface(surface, deadline)?
             .ok_or_else(|| crate::system::shell::shell_surface::not_open_error(surface))
-    }
-}
-impl ActionOps for WindowsAdapter {
-    fn foreground_effect(
-        &self,
-        _handle: &NativeHandle,
-        request: &agent_desktop_core::actions::action_request::ActionRequest,
-        _deadline: Deadline,
-    ) -> Result<Option<agent_desktop_core::DeclaredEffect>, AdapterError> {
-        Ok(match request.action {
-            agent_desktop_core::Action::SetFocus => Some(agent_desktop_core::DeclaredEffect {
-                effect: agent_desktop_core::Effect::FocusSteal,
-                kind: "focus",
-            }),
-            _ => None,
-        })
-    }
-
-    fn execute_action(
-        &self,
-        handle: &NativeHandle,
-        request: agent_desktop_core::actions::action_request::ActionRequest,
-        lease: &InteractionLease,
-    ) -> Result<agent_desktop_core::ActionResult, AdapterError> {
-        crate::actions::dispatch::execute_action_impl(handle, request, lease)
-    }
-
-    fn scroll_into_view(
-        &self,
-        handle: &NativeHandle,
-        policy: agent_desktop_core::InteractionPolicy,
-        lease: &InteractionLease,
-    ) -> Result<(), AdapterError> {
-        crate::actions::scroll_into_view::scroll_into_view_outcome(handle, lease, policy)
-            .map(|_| ())
     }
 }

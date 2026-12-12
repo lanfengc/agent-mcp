@@ -97,6 +97,13 @@ pub(super) fn semantic_invoke(
             crate::input::mouse::sleep_bounded(deadline, CLICK_GAP)
                 .map_err(|e| e.with_disposition(DeliverySemantics::uncertain()))?;
         }
+        crate::system::background::check_target(handle).map_err(|error| {
+            if click_index == 0 {
+                error
+            } else {
+                error.with_disposition(DeliverySemantics::uncertain())
+            }
+        })?;
         pattern.invoke().map_err(|error| {
             crate::tree::automation::uia_error(
                 &error,

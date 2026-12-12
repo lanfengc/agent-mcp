@@ -13,12 +13,13 @@ use tokio::sync::{Notify, RwLock};
 
 use super::actions::{
     auto_save_restore_state, close_all_browser_backends, close_current_browser, execute_command,
-    maybe_autosave_restore_state, DaemonState,
+    maybe_autosave_restore_state, workspace_error_response, DaemonState,
 };
 use super::cdp::client::CdpClient;
 use super::state;
 use super::stream::{IdleActivity, StreamServer};
 use crate::connection::INTERNAL_DAEMON_SHUTDOWN_ACTION;
+use crate::local::workspace::begin_automation;
 use crate::session_files::{owns_session, remove_daemon_files, SessionFile};
 use crate::session_settings::{FsStore, Running, SecurityView, Store, DEFAULT_IDLE_TIMEOUT_MS};
 use crate::validation::{is_valid_session_name, session_name_error};
@@ -299,6 +300,10 @@ async fn run_socket_server(
                     idle_sleep_pin = Some(Box::pin(tokio::time::sleep(remaining)));
                     continue;
                 }
+                let Ok(_workspace_guard) = begin_automation(&s.session_id) else {
+                    idle_sleep_pin = Some(Box::pin(tokio::time::sleep(Duration::from_millis(timeout_ms))));
+                    continue;
+                };
                 // The default timeout is a leak backstop, not a lifecycle
                 // policy: never pull a headed or attached browser out from
                 // under a human. Re-arm and keep waiting instead.
@@ -334,6 +339,9 @@ async fn run_socket_server(
                 let mut s = match idle_lock.take() {
                     Some(idle_lock) => idle_lock.await,
                     None => state.clone().lock_owned().await,
+                };
+                let Ok(_workspace_guard) = begin_automation(&s.session_id) else {
+                    continue;
                 };
                 let _ = auto_save_restore_state(&mut s).await;
                 let _ = close_all_browser_backends(&mut s).await;
@@ -380,7 +388,10 @@ fn spawn_background_tick_if_idle(
                     error
                 );
             } else {
-                maybe_autosave_restore_state(&mut state, autosave_interval_ms).await;
+                // Manual browsing still needs target attachment and network controls.
+                if let Ok(_guard) = begin_automation(&state.session_id) {
+                    maybe_autosave_restore_state(&mut state, autosave_interval_ms).await;
+                }
                 state.sync_firefox_live().await;
             }
         }
@@ -457,7 +468,10 @@ async fn handle_connection<S>(
 
                 let response = {
                     let mut s = state.lock().await;
-                    let response = execute_command(&cmd, &mut s).await;
+                    let response = match begin_automation(&s.session_id) {
+                        Ok(_workspace_guard) => execute_command(&cmd, &mut s).await,
+                        Err(error) => workspace_error_response(&cmd, &error),
+                    };
                     // Refresh while the state lock is still held. An idle
                     // timer waiting on this command will observe the updated
                     // clock as soon as it acquires the lock.
@@ -552,6 +566,53 @@ mod tests {
     #[allow(unused_imports)]
     use super::*;
     use crate::session_settings::{resolve_idle_timeout, IdleTimeout, MemStore};
+
+    #[tokio::test]
+    async fn paused_workspace_does_not_run_commands_or_acknowledge_close() {
+        let session = format!("paused-daemon-test-{}", uuid::Uuid::new_v4().simple());
+        crate::local::workspace::manage(&session, "create").unwrap();
+        crate::local::workspace::manage(&session, "handoff").unwrap();
+        let mut browser = DaemonState::new();
+        browser.session_id = session.to_uppercase();
+        let state = Arc::new(tokio::sync::Mutex::new(browser));
+        let activity = Arc::new(IdleActivity::new());
+        let close = Arc::new(CloseHandshake::default());
+        let (client, server) = tokio::io::duplex(4096);
+        let daemon = tokio::spawn(handle_connection(server, state.clone(), activity, close));
+        let (reader, mut writer) = tokio::io::split(client);
+        let mut reader = BufReader::new(reader);
+
+        for action in [
+            "navigate",
+            "batch",
+            "close",
+            INTERNAL_DAEMON_SHUTDOWN_ACTION,
+        ] {
+            let request = serde_json::json!({
+                "id": action,
+                "action": action,
+                "url": "https://example.test/",
+            });
+            writer
+                .write_all(format!("{request}\n").as_bytes())
+                .await
+                .unwrap();
+            let mut reply = String::new();
+            tokio::time::timeout(Duration::from_secs(2), reader.read_line(&mut reply))
+                .await
+                .expect("a blocked close must send an error without stopping the listener")
+                .unwrap();
+            let reply: Value = serde_json::from_str(&reply).unwrap();
+            assert_eq!(reply["id"], action);
+            assert_eq!(reply["success"], false);
+            assert!(reply["error"].as_str().unwrap().contains("is handed off"));
+        }
+        assert!(state.lock().await.browser.is_none());
+        writer.shutdown().await.unwrap();
+        daemon.await.unwrap();
+        crate::local::workspace::manage(&session, "resume").unwrap();
+        crate::local::workspace::manage(&session, "forget").unwrap();
+    }
 
     #[cfg(unix)]
     #[tokio::test]

@@ -8,7 +8,7 @@
     a process exit code.
 
     Sequencing: isolated environment -> hashed read-only staged binary
-    (R11) -> desktop lease (adopted or acquired, R15b) -> fixture launched
+    -> desktop lease (adopted or acquired) -> fixture launched
     detached and waited for by observation, never by a fixed sleep ->
     Preconditions -> Observation -> NonInterference -> Interaction ->
     Acceptance -> Reliability -> Surfaces -> ShellSurfaces ->

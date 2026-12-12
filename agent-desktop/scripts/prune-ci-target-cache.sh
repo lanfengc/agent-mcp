@@ -5,7 +5,7 @@
 #
 # A restored cache only pays for its download when everything in it is reused.
 # Incremental state, example and test binaries, workspace rlibs, top-level
-# executables and dSYM trees are rebuilt on every run anyway, and they are what
+# executables and debug symbols are rebuilt on every run anyway, and they are what
 # makes a warm target directory outgrow the cache. Third-party rlibs, rmeta
 # files, build-script output and their fingerprints stay, because those are the
 # artifacts a fresh checkout cannot cheaply reproduce.
@@ -108,7 +108,7 @@ for profile in debug release release-ffi; do
             continue
         fi
         case "${entry##*/}" in
-            agent-desktop* | libagent_desktop* | *.dSYM) remove_entry "$entry" ;;
+            agent-desktop* | agent_desktop* | libagent_desktop*) remove_entry "$entry" ;;
         esac
     done
 done

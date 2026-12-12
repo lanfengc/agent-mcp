@@ -1944,7 +1944,8 @@ impl DaemonState {
                             page_url,
                             target_info.title.clone(),
                             target_info.target_type.clone(),
-                        );
+                        )
+                        .await;
                     }
 
                     let resumed = mgr.resume_if_waiting_pub(page_sid).await;
@@ -2106,7 +2107,8 @@ impl DaemonState {
                         page_url,
                         te.target_info.title.clone(),
                         te.target_info.target_type.clone(),
-                    );
+                    )
+                    .await;
                     mgr.resume_if_waiting_pub(&attach.session_id).await
                 })
                 .await
@@ -3326,6 +3328,7 @@ fn skip_launch_action(action: &str) -> bool {
             | "stream_disable"
             | "stream_status"
             | "session_info"
+            | "tab_list"
             | "cdp_url"
             | "webmcp_result"
             | "webmcp_cancel"
@@ -3642,7 +3645,28 @@ pub(crate) const ENVELOPE_KEYS: &[&str] = &[
 ];
 
 pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
+    if let Err(error) = crate::local::workspace::ensure_automation(&state.session_id) {
+        return workspace_error_response(cmd, &error);
+    }
+    if cmd["action"] == "workspace_check" || cmd["workspaceParallel"] == true {
+        let id = cmd["id"].as_str().unwrap_or_default();
+        if !crate::local::workspace::registered(&state.session_id).unwrap_or(false)
+            || state.attached_target.is_some()
+            || !crate::local::workspace::independent(&state.settings)
+        {
+            return json!({"id":id,"success":false,"code":"workspace_not_isolated",
+                "error":"Parallel jobs require separate, registered local sessions."});
+        }
+        if cmd["action"] == "workspace_check" {
+            return success_response(id, json!({"independent":true}));
+        }
+    }
     execute_command_flow(cmd, state).await
+}
+
+pub(super) fn workspace_error_response(cmd: &Value, error: &str) -> Value {
+    let id = cmd.get("id").and_then(Value::as_str).unwrap_or("");
+    error_response(id, error)
 }
 
 async fn execute_command_flow(cmd: &Value, state: &mut DaemonState) -> Value {
@@ -4133,10 +4157,15 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             let strict_state = launch_patch
                 .as_ref()
                 .is_some_and(|patch| patch.value(Key::StorageState).is_some());
+            let launch_command = if action == "tab_new" && state.attached_target.is_none() {
+                cmd
+            } else {
+                &Value::Null
+            };
             let launched = Box::pin(auto_launch_with(
                 state,
                 plugins_from_command_or_env(cmd),
-                &Value::Null,
+                launch_command,
                 strict_state,
                 prepared.take(),
             ))
@@ -4169,7 +4198,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
 
         if !auth_login_no_navigate {
             if let Some(ref mut mgr) = state.browser {
-                if mgr.page_count() == 0 {
+                if mgr.page_count() == 0 && action != "tab_new" {
                     // ensure_page itself skips creation for a pinned tab_gone
                     // session, so a closed sole tab stays tab_gone instead of
                     // silently recovering onto a fresh blank page.
@@ -4177,6 +4206,15 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
                 }
             }
         }
+    } else if action == "tab_list" {
+        lifecycle_reused = if state.engine == "firefox" {
+            state.firefox.as_mut().is_some_and(|ff| !ff.has_exited())
+        } else {
+            state
+                .browser
+                .as_mut()
+                .is_some_and(|mgr| !mgr.has_process_exited())
+        };
     }
 
     if let Some(mgr) = state.browser.as_mut() {
@@ -4186,6 +4224,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
     }
 
     let firefox_routed = state.engine == "firefox"
+        && (action != "tab_list" || lifecycle_reused)
         && !matches!(action, "launch" | "confirm")
         && (!skip_launch || bidi::actions::handles(action));
 
@@ -4314,7 +4353,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
         "recording_restart" => handle_recording_restart(cmd, state).await,
         "pdf" => handle_pdf(cmd, state).await,
         "tab_list" => handle_tab_list(state).await,
-        "tab_new" => handle_tab_new(cmd, state).await,
+        "tab_new" => handle_tab_new(cmd, state, lifecycle_launched).await,
         "tab_switch" => handle_tab_switch(cmd, state).await,
         "tab_close" => handle_tab_close(cmd, state).await,
         "tab_keep" => handle_tab_keep(cmd, state).await,
@@ -5764,7 +5803,7 @@ async fn auto_launch_inner(
 async fn launch_browser_from_settings(
     state: &mut DaemonState,
     plugins: Vec<crate::plugins::PluginConfig>,
-    _cmd: &Value,
+    cmd: &Value,
     strict_state: bool,
     prepared: Option<AttachConnection>,
 ) -> Result<Value, String> {
@@ -6060,7 +6099,12 @@ async fn launch_browser_from_settings(
         options.extensions.as_deref(),
     );
     let launch_setup = SessionSetup::from_launch_options(&options);
-    let mgr = BrowserManager::launch(options, engine.as_deref()).await?;
+    let mgr = if cmd["action"] == "tab_new" {
+        BrowserManager::launch_for_tab(options, engine.as_deref(), cmd["background"] == true)
+            .await?
+    } else {
+        BrowserManager::launch(options, engine.as_deref()).await?
+    };
     let rollback_setup = state.session_setup.clone();
     let previous_setup = std::mem::take(&mut state.session_setup);
     state.session_setup = previous_setup.carried_into_relaunch(launch_setup);
@@ -10451,8 +10495,25 @@ async fn handle_keyboard(cmd: &Value, state: &DaemonState) -> Result<Value, Stri
 // Phase 5 handlers
 // ---------------------------------------------------------------------------
 
-async fn handle_tab_list(state: &DaemonState) -> Result<Value, String> {
-    let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+async fn handle_tab_list(state: &mut DaemonState) -> Result<Value, String> {
+    let dialog = state.pending_dialog.as_ref();
+    let session = &state.session_id;
+    let Some(mgr) = state.browser.as_mut() else {
+        return Ok(json!({ "tabs": [] }));
+    };
+    if mgr.has_process_exited() {
+        return Ok(json!({ "tabs": [] }));
+    }
+    mgr.refresh_tab_titles(|page| {
+        dialog.is_none_or(|dialog| {
+            dialog
+                .owner_context
+                .as_deref()
+                .or(dialog.session_id.as_deref())
+                .is_some_and(|owner| owner != page.session_id)
+        }) && super::tab_binding::pinned_owner(&page.target_id, session).is_none()
+    })
+    .await;
     let tabs = mgr.tab_list();
     Ok(json!({ "tabs": tabs }))
 }
@@ -10476,7 +10537,11 @@ fn check_tab_unlocked(state: &DaemonState, tab_id: Option<u32>) -> Result<(), St
     Ok(())
 }
 
-async fn handle_tab_new(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+async fn handle_tab_new(
+    cmd: &Value,
+    state: &mut DaemonState,
+    launched: bool,
+) -> Result<Value, String> {
     let url = cmd.get("url").and_then(|v| v.as_str());
     let label = cmd.get("label").and_then(|v| v.as_str());
     let domain_filter = state.domain_filter.read().await.clone();
@@ -10486,13 +10551,18 @@ async fn handle_tab_new(cmd: &Value, state: &mut DaemonState) -> Result<Value, S
     // UA, init scripts, headers, and routes are per-session in CDP, so when
     // any are configured the tab is created blank and navigated only after
     // they are replayed onto it; otherwise the first document would miss them.
-    let defer_url =
-        defer_url_until_controls || (url.is_some() && session_setup_pending(state).await);
+    let defer_url = defer_url_until_controls
+        || (url.is_some() && (launched || session_setup_pending(state).await));
 
     let (mut result, new_session_id) = {
         let mgr = state.browser.as_mut().ok_or("Browser not launched")?;
         let result = mgr
-            .tab_new(if defer_url { None } else { url }, label)
+            .tab_new_with_options(
+                if defer_url { None } else { url },
+                label,
+                cmd["background"] == true,
+                launched,
+            )
             .await?;
         (result, mgr.active_session_id()?.to_string())
     };
@@ -10814,10 +10884,9 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         );
     }
     let result = download_to_path(cmd, state).await;
-    // `download` points the browser at the destination's directory; restore the
-    // configured one so later downloads land where `wait --download` expects.
+    // Only managed downloads temporarily override the destination directory.
     if let Some(mgr) = state.browser.as_ref() {
-        if !mgr.is_cdp_connection() {
+        if !mgr.is_cdp_connection() && !mgr.uses_native_downloads() {
             mgr.enable_download_events().await;
         }
     }
@@ -10875,8 +10944,10 @@ async fn download_to_path(cmd: &Value, state: &mut DaemonState) -> Result<Value,
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
     let session_id = mgr.active_session_id()?.to_string();
 
-    // Set download behavior to save to the parent directory
-    mgr.set_download_behavior(download_dir_str).await?;
+    let native = mgr.uses_native_downloads();
+    if !native {
+        mgr.set_download_behavior(download_dir_str).await?;
+    }
 
     // Subscribe to CDP events before clicking so we don't miss the download event
     let mut rx = mgr.client.subscribe();
@@ -10909,6 +10980,44 @@ async fn download_to_path(cmd: &Value, state: &mut DaemonState) -> Result<Value,
         }
 
         match tokio::time::timeout(remaining, rx.recv()).await {
+            Ok(Ok(event)) if native => {
+                // Only the page event identifies the initiating tab. Wait for
+                // the matching browser event to learn the actual saved path,
+                // including any collision suffix chosen by the browser.
+                if event.method == "Page.downloadWillBegin"
+                    && session_matches(Some(&session_id), event.session_id.as_deref())
+                    && downloaded_guid.is_none()
+                {
+                    downloaded_guid = event.params["guid"].as_str().map(String::from);
+                }
+                let Some(guid) = downloaded_guid.as_deref() else {
+                    continue;
+                };
+                if event.method != "Browser.downloadProgress"
+                    || event.params["guid"].as_str() != Some(guid)
+                {
+                    continue;
+                }
+                match event.params["state"].as_str() {
+                    Some("canceled") => return Err("Download was canceled".to_string()),
+                    Some("completed") => {
+                        let saved = event.params["filePath"].as_str().ok_or(
+                            "Download completed but the browser did not report where it saved the file",
+                        )?;
+                        let saved = std::path::Path::new(saved);
+                        if !wait_for_downloaded_file(saved).await {
+                            return Err(format!(
+                                "Download completed but no file is at {}",
+                                saved.display()
+                            ));
+                        }
+                        let result = move_download(saved, path_str)?;
+                        state.downloads.mark_claimed(guid);
+                        return Ok(result);
+                    }
+                    _ => {}
+                }
+            }
             Ok(Ok(event)) => {
                 // Browser-domain download events may arrive without a sessionId
                 // or with a different sessionId than the page session, so we
@@ -17118,7 +17227,15 @@ pub(crate) async fn handle_confirm(_cmd: &Value, state: &mut DaemonState) -> Res
     state.preloaded_flow = None;
     state.confirmed_policy_actions = previous_confirmed;
 
-    Ok(json!({ "confirmed": true, "action": pending.action, "result": result }))
+    let unregister = replay["workspaceClose"] == true
+        && replay["action"] == "close"
+        && result["success"] == true
+        && result["data"]["closed"] == true;
+    let mut data = json!({ "confirmed": true, "action": pending.action, "result": result });
+    if unregister {
+        data["workspaceClosed"] = json!(true);
+    }
+    Ok(data)
 }
 
 /// The parked command as `confirm` replays it: without its action policy and
@@ -18362,6 +18479,120 @@ mod tests {
         let (env, mut state) = isolated_state();
         state.browser = Some(browser);
         (env, state)
+    }
+
+    #[tokio::test]
+    async fn tab_list_refreshes_document_titles_without_switching_tabs() {
+        use futures_util::{SinkExt, StreamExt};
+        use std::time::Duration;
+        use tokio_tungstenite::tungstenite::Message;
+
+        let (_env, mut state) = isolated_state();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let socket_url = format!("ws://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+            while let Some(Ok(Message::Text(text))) = ws.next().await {
+                let cmd: Value = serde_json::from_str(&text).unwrap();
+                let result = match cmd["method"].as_str().unwrap() {
+                    "Page.navigate" => json!({"frameId": "first"}),
+                    "Target.createTarget" => json!({"targetId": "second"}),
+                    "Target.attachToTarget" => json!({"sessionId": "second"}),
+                    "Runtime.evaluate" if cmd["sessionId"] == "discarded" => continue,
+                    "Runtime.evaluate" => {
+                        let session = cmd["sessionId"].as_str().unwrap();
+                        let expression = cmd["params"]["expression"].as_str().unwrap();
+                        let value = match (session, expression) {
+                            ("first", "location.href") => "https://first.test/",
+                            ("first", "document.title") => "First page",
+                            ("first" | "second", expression)
+                                if expression.contains("document.title") =>
+                            {
+                                assert_eq!(cmd["params"]["throwOnSideEffect"], true);
+                                assert_eq!(cmd["params"]["silent"], true);
+                                if session == "first" {
+                                    "First page"
+                                } else {
+                                    "Second page"
+                                }
+                            }
+                            unexpected => panic!("unexpected title probe: {unexpected:?}"),
+                        };
+                        json!({"result": {"type": "string", "value": value}})
+                    }
+                    "Target.activateTarget" | "Page.bringToFront" => {
+                        panic!("listing tabs must not move browser focus")
+                    }
+                    _ => json!({}),
+                };
+                let response = json!({"id": cmd["id"], "result": result});
+                ws.send(Message::Text(response.to_string())).await.unwrap();
+            }
+        });
+
+        let client = CdpClient::connect(&socket_url).await.unwrap();
+        let mut browser = BrowserManager::for_test(client, socket_url);
+        let page = |tab_id, id: &str, url: &str, title: &str| super::super::browser::PageInfo {
+            tab_id,
+            label: None,
+            target_id: id.into(),
+            session_id: id.into(),
+            url: url.into(),
+            title: title.into(),
+            target_type: "page".into(),
+        };
+        browser.add_page(page(10, "first", "about:blank", ""));
+        browser.add_page_without_activation(page(
+            11,
+            "discarded",
+            "https://discarded.test/",
+            "Last title",
+        ));
+        browser.add_page_without_activation(page(
+            12,
+            "dialog",
+            "https://dialog.test/",
+            "Dialog title",
+        ));
+        browser
+            .navigate("https://first.test/", WaitUntil::None)
+            .await
+            .unwrap();
+        browser
+            .tab_new(Some("https://second.test/"), Some("docs"))
+            .await
+            .unwrap();
+        for id in ["first", "second"] {
+            browser.update_page_target_info(&TargetInfo {
+                target_id: id.into(),
+                target_type: "page".into(),
+                title: format!("{id}.test"),
+                url: format!("https://{id}.test/"),
+                attached: Some(true),
+                browser_context_id: None,
+            });
+        }
+        state.browser = Some(browser);
+        state.pending_dialog = Some(PendingDialog {
+            session_id: Some("dialog".into()),
+            ..Default::default()
+        });
+
+        let response = tokio::time::timeout(Duration::from_secs(2), handle_tab_list(&mut state))
+            .await
+            .expect("listing must finish even if one tab stops answering")
+            .unwrap();
+        let tabs = response["tabs"].as_array().unwrap();
+        assert_eq!(tabs[0]["title"], "First page");
+        assert_eq!(tabs[0]["active"], false);
+        assert_eq!(tabs[1]["title"], "Last title");
+        assert_eq!(tabs[2]["title"], "Dialog title");
+        assert_eq!(tabs[3]["title"], "Second page");
+        assert_eq!(tabs[3]["label"], "docs");
+        assert_eq!(tabs[3]["active"], true);
+        assert!(!server.is_finished());
+        server.abort();
     }
 
     #[tokio::test]
@@ -26526,6 +26757,21 @@ printf '%s' '{"protocol":"agent-browser.plugin.v1","success":true,"browser":{"cd
         let result = execute_command(&cmd, &mut state).await;
         assert_eq!(result["success"], true);
         assert_eq!(result["data"]["closed"], true);
+    }
+
+    #[tokio::test]
+    async fn tab_list_does_not_launch_an_empty_session() {
+        let (_env, mut state) = isolated_state();
+        state
+            .settings
+            .set(Key::ExecutablePath, json!("must-not-launch.exe"));
+        let cmd = json!({ "action": "tab_list", "id": "idle-tabs" });
+        assert!(!command_launches_browser(&cmd));
+        let result = execute_command(&cmd, &mut state).await;
+        assert_eq!(result["success"], true, "{result}");
+        assert_eq!(result["data"]["tabs"], json!([]));
+        assert_eq!(result["data"]["lifecycle"]["reused"], false);
+        assert!(state.browser.is_none());
     }
 
     #[tokio::test]

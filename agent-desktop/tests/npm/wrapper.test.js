@@ -1,11 +1,13 @@
 const assert = require('node:assert/strict');
 const {
   closeSync,
+  copyFileSync,
   cpSync,
   mkdirSync,
   openSync,
   readFileSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } = require('node:fs');
@@ -118,4 +120,40 @@ test('AGENT_DESKTOP_BINARY_PATH installs on windows without any helper present',
     try { unlinkSync(installedBinary); } catch {}
     try { unlinkSync(`${installedBinary}.sha256`); } catch {}
   }
+});
+
+test('Windows launcher prints its notice once and forwards stdout and the child exit code', {
+  skip: process.platform !== 'win32',
+}, async () => {
+  const wrapper = missingBinaryWrapper();
+  const bin = dirname(wrapper);
+  const entry = resolve('win32', process.arch);
+  const childScript = join(bin, 'child.js');
+  copyFileSync(process.execPath, join(bin, entry.binaryName));
+  writeFileSync(join(bin, '../package.json'), JSON.stringify({ version: '9.8.7' }));
+  writeFileSync(childScript, 'console.log(JSON.stringify(process.argv.slice(2))); process.exitCode = 3;\n');
+
+  const args = [childScript, 'argument with spaces', '--flag'];
+  const first = await runScriptWithOsStub(wrapper, 'win32', process.arch, args);
+  assert.equal(first.code, 3);
+  assert.equal(first.stdout.trimEnd(), '["argument with spaces","--flag"]');
+  assert.match(first.stderr, /Run npm rebuild agent-desktop to link it/);
+  assert.equal(statSync(join(bin, '.launcher-notice-9.8.7')).isFile(), true);
+
+  const second = await runScriptWithOsStub(wrapper, 'win32', process.arch, args);
+  assert.equal(second.code, first.code);
+  assert.equal(second.stdout, first.stdout);
+  assert.equal(second.stderr, '');
+});
+
+test('Windows launcher returns failure when a present binary cannot execute', {
+  skip: process.platform !== 'win32',
+}, async () => {
+  const wrapper = missingBinaryWrapper();
+  const entry = resolve('win32', process.arch);
+  writeFileSync(join(dirname(wrapper), entry.binaryName), 'not a Windows executable');
+
+  const result = await runScriptWithOsStub(wrapper, 'win32', process.arch, ['version']);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Error executing binary:/);
 });

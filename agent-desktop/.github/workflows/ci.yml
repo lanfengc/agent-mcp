@@ -6,10 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Cancel in-progress runs for the same ref so stale PR builds don't burn minutes.
+# Cancel stale PR builds. Every commit on main keeps its own release checks.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Deny all permissions at workflow level; each job declares only what it needs.
 permissions: {}
@@ -17,6 +17,8 @@ permissions: {}
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   fmt:
@@ -31,6 +33,31 @@ jobs:
       - run: cargo fmt --all -- --check
       - name: Validate GitHub Actions workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.11
+      - name: Enforce CI workflow and cache hygiene
+        run: python3 -I scripts/check_ci_hygiene.py
+
+
+  release-docs:
+    name: Release metadata and docs changelog
+    runs-on: windows-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+      - name: Check the docs changelog covers the release bump
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/check-docs-changelog.js
+      - name: Test the release scripts
+        shell: bash
+        run: node --test tests/release/*.test.js
 
 
   docs:
@@ -104,14 +131,12 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**/Cargo.toml', 'src/Cargo.toml') }}
           restore-keys: ${{ runner.os }}-cargo-
 
-      - name: Cache build artifacts
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore compiled dependencies
+        id: target-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/
-          key: ${{ runner.os }}-build-ci-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**/Cargo.toml', 'src/Cargo.toml') }}-${{ hashFiles('crates/**/*.rs', 'src/**/*.rs', 'tests/**/*.rs') }}
-          restore-keys: |
-            ${{ runner.os }}-build-ci-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**/Cargo.toml', 'src/Cargo.toml') }}-
-            ${{ runner.os }}-build-ci-
+          key: ${{ runner.os }}-${{ runner.arch }}-win-test-deps-v1-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.lock', 'Cargo.toml', 'crates/**/Cargo.toml') }}
 
       - name: Check dependency isolation
         shell: pwsh
@@ -201,6 +226,10 @@ jobs:
       - name: Build stripped release binary
         run: cargo build --locked --release -p agent-desktop
 
+      - name: Verify the CLI does not need the Visual C++ Redistributable
+        shell: pwsh
+        run: scripts/check-windows-crt-imports.ps1 target/release/agent-desktop.exe
+
       - name: Verify binary version matches the workspace
         shell: bash
         run: |
@@ -271,8 +300,20 @@ jobs:
       - name: NPM package contents
         shell: bash
         run: |
-          node --test tests/npm/*.test.js tests/release/*.test.js
+          node --test --test-concurrency=1 tests/npm/*.test.js
           node scripts/check-npm-package.js
+
+      - name: Prune build artifacts before saving dependencies
+        if: github.ref == 'refs/heads/main' && steps.target-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: bash scripts/prune-ci-target-cache.sh
+
+      - name: Save compiled dependencies
+        if: github.ref == 'refs/heads/main' && steps.target-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/
+          key: ${{ steps.target-cache.outputs.cache-primary-key }}
 
       - name: Guard profile isolation
         shell: pwsh
@@ -459,7 +500,7 @@ jobs:
           rustup target add ${{ matrix.target }}
 
       - name: Cache cargo registry
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index/
@@ -468,8 +509,16 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**/Cargo.toml', 'src/Cargo.toml') }}
           restore-keys: ${{ runner.os }}-cargo-
 
-      - name: Install pinned cbindgen 0.29.4
+      - name: Restore the pinned cbindgen binary
+        id: cbindgen-cache
         if: matrix.target == 'x86_64-pc-windows-msvc'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cbindgen.exe
+          key: ${{ runner.os }}-${{ runner.arch }}-cbindgen-0.29.4
+
+      - name: Install pinned cbindgen 0.29.4
+        if: matrix.target == 'x86_64-pc-windows-msvc' && steps.cbindgen-cache.outputs.cache-hit != 'true'
         run: cargo install cbindgen --version 0.29.4 --locked
 
       - name: Verify header matches source (cbindgen --verify)

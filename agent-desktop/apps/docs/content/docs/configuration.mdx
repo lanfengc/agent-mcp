@@ -33,7 +33,7 @@ Global flags work before or after the command name, so `agent-desktop --headed c
 
 `--wait-for`, `--wait-for-gone`, and `--wait-timeout` make a command wait for the UI to show its effect. The command runs first; then the flag polls the accessibility tree until the selector is satisfied or the timeout ends. [Waiting without sleeps](/desktop/guides/waiting) compares them with the [`wait`](/desktop/commands/wait) command.
 
-**Selector.** `role:text`, split at the first `:`. `button` matches by role, `:Saved` by text, and `button:Save` by both. Text is a case-insensitive substring of an element's name, value, or description. An empty selector returns `INVALID_ARGS` before the command runs.
+**Selector.** `role:text`, split at the first `:`. `button` matches by role, `:Saved` by text, and `button:Save` by both. Text is a substring of an element's name, value, or description, compared without case, accents or soft hyphens. An empty selector returns `INVALID_ARGS` before the command runs.
 
 **Commands that accept them.** `snapshot`, `press`, `hover`, `drag`, and every ref action (`click`, `double-click`, `triple-click`, `right-click`, `type`, `set-value`, `clear`, `focus`, `select`, `toggle`, `check`, `uncheck`, `expand`, `collapse`, `scroll`, `scroll-to`). Every other command returns `INVALID_ARGS`. `snapshot --root` cannot combine with them, and a `batch` entry never inherits them.
 
@@ -61,6 +61,7 @@ agent-desktop snapshot --app notepad.exe -w "textfield:Text editor"
   </thead>
   <tbody>
     <tr><td><code>AGENT_DESKTOP_HOME</code></td><td>Relocates the <a href="#state-root">state root</a>. Must be an absolute path.</td></tr>
+    <tr><td><code>AGENT_DESKTOP_BACKGROUND_ONLY</code></td><td>Set to <code>1</code> for the Windows CLI or MCP server to restrict input to accessibility actions and window messages. Off by default. See <a href="#background-only-mode">Background-only mode</a>.</td></tr>
     <tr><td><code>AGENT_DESKTOP_SESSION</code></td><td>Session id used when <code>--session</code> is not passed. <code>session start</code> prints the line that sets it. An empty value is <code>INVALID_ARGS</code>.</td></tr>
     <tr><td><code>AGENT_DESKTOP_AGENT_ID</code></td><td>Subagent id used when <code>--agent-id</code> is not passed.</td></tr>
     <tr><td><code>AGENT_DESKTOP_READ_ONLY</code></td><td>Boolean (<code>0</code>/<code>1</code>, <code>true</code>/<code>false</code>, <code>yes</code>/<code>no</code>, <code>on</code>/<code>off</code>). Refuses every command that changes state with <code>POLICY_DENIED</code>. Observation commands still run. See <a href="#execution-policy">Execution policy</a>.</td></tr>
@@ -71,11 +72,21 @@ agent-desktop snapshot --app notepad.exe -w "textfield:Text editor"
   </tbody>
 </table>
 
-An invalid value returns `INVALID_ARGS` with `not_delivered`, and nothing runs. In PowerShell, set a variable with `$env:AGENT_DESKTOP_HOME = "$env:TEMP\ad-scratch"`.
+An invalid value returns `INVALID_ARGS` with `not_delivered`. An existing state directory must belong to the current user. Windows refuses the path if it cannot read the directory owner. In PowerShell, set a variable with `$env:AGENT_DESKTOP_HOME = "$env:TEMP\ad-scratch"`.
+
+## Background-only mode
+
+For a PowerShell session, set `$env:AGENT_DESKTOP_BACKGROUND_ONLY = '1'`. For MCP, set the variable in the server's environment and reconnect. You can view the target in the foreground or move the pointer over it while agent-desktop continues sending targeted input. The tool leaves system focus and the physical pointer alone, and it refuses `--headed`, clipboard access, and cursor fallback.
+
+Identify the target with `list-windows` and take a fresh snapshot. Use a control ref or pass the exact window ID for messages. Text sent through `press --text` also requires the receiver's `--receiver-hwnd`. The tool validates the receiver before sending and stops if it becomes unavailable. Review the delivery disposition before retrying.
+
+If a native dialog disables the target, the error may include `details.blocking_window_id`. Use the ID to observe the dialog. Screenshots and input leave minimized windows in place. When explicitly requested, `restore --window-id ID` uses `SW_SHOWNOACTIVATE` to ask Windows to show the window without taking focus. An app can still activate itself, and the tool leaves focus where the user or app puts it.
+
+Background-only mode checks command restrictions across the entire batch before the first step and checks live targets at delivery.
 
 ## Execution policy
 
-The policy is read from the environment of each process, so it also applies to `batch` entries and MCP calls. A restrictive policy refuses `batch` entirely, because a batch could otherwise reach a denied command. Commands run individually with the same policy.
+Each process reads the execution policy from its environment, including MCP calls. `AGENT_DESKTOP_READ_ONLY` and `AGENT_DESKTOP_ALLOWED_COMMANDS` refuse `batch` entirely. Run allowed commands individually with either setting.
 
 ```powershell
 # Read-only evaluation: observations, screenshots and reads succeed; clicks and typing do not.

@@ -119,7 +119,7 @@ Retry a failed command only when `error.disposition.retry` is `safe`. See [JSON 
 { "mcpServers": { "agent-desktop": { "command": "agent-desktop", "args": ["mcp"] } } }
 ```
 
-Global flags given to `mcp`, such as `--session`, `--headed` or `--trace`, apply to every call except `sandbox exec`, whose guest command takes its own flags.
+Global flags given to `mcp`, such as `--session`, `--headed` or `--trace`, apply to every call except `sandbox exec`, whose guest command takes its own flags. A server started without `--session` acts in the session its own `desktop_session_start` created, until `desktop_session_end` or exit.
 
 ## Commands
 
@@ -145,6 +145,8 @@ agent-desktop has 63 command names, 59 operational commands. The other four (`ke
 | [Windows](https://agent-browser.dev/desktop/platforms/windows) | Windows 10 1809 or later, x64 or ARM64 | UI Automation |
 
 The platform page lists what works headless, what needs `--headed`, and what refuses.
+
+Set `AGENT_DESKTOP_BACKGROUND_ONLY=1` for the Windows CLI or MCP server to use accessibility actions and targeted window messages, including when the target is in the foreground. The policy blocks physical input, clipboard access, and temporary restore. An explicit `restore --window-id ID` requests a restore without activation. See [Background-only mode](apps/docs/content/docs/configuration.mdx#background-only-mode).
 
 ## C library
 

@@ -182,7 +182,7 @@ Provide either `--stdin` or a command-line value. To enter the text `--stdin`, p
 
 `--stdin` keeps text out of process arguments and omits observed `value` fields from JSON results, including `post_state.value`. Other app text and screenshot artifacts aren't redacted.
 
-`type` inserts; it does not replace. After `set-value hello`, this `--headed type ' world'` into the same editor produced this, because the insertion point was at the start:
+`type` inserts at the field’s insertion point. In this example, `--headed type ' world'` starts at the beginning of a field filled with `set-value hello`.
 
 ```json
 {
@@ -194,7 +194,21 @@ Provide either `--stdin` or a command-line value. To enter the text `--stdin`, p
 }
 ```
 
-`--interval-ms` types at a steady pace inside one command. A keystroke is one character together with the combining marks, emoji modifiers, and joined characters drawn with it, and CR LF counts as one. The first keystroke runs as a full ref action, and a headed one also focuses the target's window. The rest go to the same element, each taking the interaction lease only while it is delivered, so other agents can act between keystrokes. A headed keystroke is posted only while the target's process and focused element are unchanged, so a burst that loses focus stops with an error. The result adds `keystrokes` and `interval_ms`, and its `post_state` reads the field after the last keystroke. It stays `delivered_verified` only when that read shows the whole text; otherwise it is `delivered_unverified` with `verification_reason` set to `postcondition_mismatch`, `insufficient_evidence` (the text went in part way through the field), or `final_read_failed` (with no `post_state`). A `--wait-for` condition is waited on once, after the last keystroke. A failure after the first keystroke carries `details.typed_keystrokes` and `details.keystrokes` with a `delivered_unverified` disposition, because part of the text landed.
+By default `type` paces each chunk (up to 32 UTF-16 code units) by reading the field back, and reports `details.typing` (`chunks`, `confirmed_units`, `echo`, and `p50_echo_ms`; see [JSON output](/desktop/json-output#typing-details)). When a chunk leaves an observed prefix with a collapsed caret at its end, `type` retypes the unmatched tail once; on rewrites it stops without retyping.
+
+<table>
+  <thead>
+    <tr><th><code>details.typing.echo</code></th><th>Meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>confirmed</code></td><td>Every chunk echoed as sent; <code>chunks</code> counts initial sends and <code>p50_echo_ms</code> is the median initial-send echo latency.</td></tr>
+    <tr><td><code>contradicted</code></td><td>The field holds rewritten text (autocorrect, autocomplete, or IME). No retype; result stays <code>delivered_unverified</code>.</td></tr>
+    <tr><td><code>dropped</code></td><td>Text stayed missing after one tail retype. Fails with <code>TEXT_DROPPED</code> (<code>delivered_unverified</code>) and confirmed UTF-16 length in <code>details</code>; read the field first and retype only what is still missing.</td></tr>
+    <tr><td><code>unavailable</code></td><td>Echo readback was not used or the field could not be read back (password, canvas, terminal, or one-shot semantic write). Unreadable fields stay <code>delivered_unverified</code>; one-shot semantic writes still run standard postcondition readback and can return <code>delivered_verified</code>.</td></tr>
+  </tbody>
+</table>
+
+`--interval-ms` keeps fixed-interval keystroke typing instead of echo-pacing: it types at a steady pace inside one command. A keystroke is one character together with the combining marks, emoji modifiers, and joined characters drawn with it, and CR LF counts as one. The first keystroke runs as a full ref action, and a headed one also focuses the target's window. The rest go to the same element, each taking the interaction lease only while it is delivered, so other agents can act between keystrokes. A headed keystroke is posted only while the target's process and focused element are unchanged, so a burst that loses focus stops with an error. The result adds `keystrokes` and `interval_ms`, and its `post_state` reads the field after the last keystroke. It stays `delivered_verified` only when that read shows the whole text; otherwise it is `delivered_unverified` with `verification_reason` set to `postcondition_mismatch`, `insufficient_evidence` (the text went in part way through the field), or `final_read_failed` (with no `post_state`). A `--wait-for` condition is waited on once, after the last keystroke. A failure after the first keystroke carries `details.typed_keystrokes` and `details.keystrokes` with a `delivered_unverified` disposition, because part of the text landed.
 
 ```bash
 agent-desktop --headed type @s8f3k2p9:e2 "hello world" --interval-ms 60
@@ -202,7 +216,7 @@ agent-desktop --headed type @s8f3k2p9:e2 "hello world" --interval-ms 60
 
 To set a field's whole content, use [`set-value`](#set-value). Keystroke delivery that settles on other text returns `delivered_unverified` with `verification_reason: "postcondition_mismatch"`; read the field with `get` before you write again.
 
-`type` needs `--headed` on Windows and returns `POLICY_DENIED` headless; use `set-value` to write text headless. See [Windows](/desktop/platforms/windows).
+Headless `type` inserts at the caret in a native Edit or RichEdit, or fills an empty writable value. Other fields require `--headed` for keystroke delivery. To replace the field’s whole value without moving focus, use `set-value`. See [Windows](/desktop/platforms/windows).
 
 ## set-value
 
@@ -265,6 +279,8 @@ agent-desktop select <REF> <VALUE> [--timeout-ms MS]
 ```bash
 agent-desktop select @s30sxlstqzdq8x:e21 Middle
 ```
+
+On a tab, `VALUE` is the tab's name. The match is on display text, so a position does not select it.
 
 ```json
 {

@@ -1,9 +1,8 @@
 #Requires -Version 5.1
 
 <#
-    Observation.ps1 - U9 approach item 1: the tree is right. One snapshot
-    exposes every role in R4's closed list (derived from
-    crates/windows/src/tree/roles.rs, KTD8), --skeleton clamps depth and
+    One snapshot exposes every fixture role derived from
+    crates/windows/src/tree/roles.rs. --skeleton clamps depth and
     annotates truncated containers, --root replaces only that subtree's
     refs, find resolves by --native-id/--name/--role, bounds are present
     with --include-bounds and absent in compact mode, and the twin controls

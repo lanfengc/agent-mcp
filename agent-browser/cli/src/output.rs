@@ -2232,6 +2232,72 @@ fn print_warning(resp: &Response, opts: &OutputOptions) {
 /// Print command-specific help. Returns false if no help page exists for the command.
 pub fn print_command_help(command: &str) -> bool {
     let help = match command {
+        "workspace" => {
+            r##"
+agent-browser workspace - Manage named browser workspaces
+
+Usage: agent-browser workspace list
+       agent-browser --session <name> workspace <create|switch|close|handoff|resume>
+
+Operations:
+  create    Register a local workspace under the session name
+  switch    Return the session name and whether automation is paused
+  close     Close the workspace
+  list      List registered workspaces
+  handoff   Pause automation and leave the browser available for manual use
+  resume    Allow automation again
+
+Pass the session returned by switch to later commands with --session.
+Switch leaves the default session unchanged.
+
+Examples:
+  agent-browser --session research workspace create
+  agent-browser --session research workspace switch
+  agent-browser --session research tab list
+"##
+        }
+        "fast-observe" => {
+            r##"
+agent-browser fast-observe - Read the current interactive snapshot
+
+Usage: agent-browser fast-observe [--full]
+
+Returns a compact interactive snapshot or the changes since the last observation.
+Pass --full to request the complete interactive snapshot.
+"##
+        }
+        "fast-act" => {
+            r##"
+agent-browser fast-act - Run one page command and observe the result
+
+Usage: agent-browser fast-act [--full] < JSON stdin
+
+Pass one page command as a JSON array of argument strings. The command is sent
+once. Pass --full to request the complete interactive snapshot after the action.
+If the action succeeded and the observation failed, check actionCompleted in
+the response. Run fast-observe to refresh the snapshot.
+
+PowerShell:
+  '["click","@e1"]' | agent-browser fast-act
+"##
+        }
+        "workflow" => {
+            r##"
+agent-browser workflow - Run structured page commands
+
+Usage: agent-browser workflow run < JSON stdin
+
+Pass an object with steps for one session or jobs for distinct registered
+workspace sessions running in parallel. Each job has session and steps.
+
+Use {"command":[...]} to run a page command or {"repeat":n,"steps":[...]} to
+repeat steps. An if step compares a JSON Pointer into the preceding result
+with equals, then runs its then steps or the optional else steps.
+
+PowerShell:
+  '{"steps":[{"command":["open","https://example.com"]},{"command":["snapshot","-i"]}]}' | agent-browser workflow run
+"##
+        }
         // === Navigation ===
         "open" | "goto" | "navigate" => {
             r##"
@@ -2690,8 +2756,12 @@ agent-browser download - Download a file by clicking an element
 Usage: agent-browser download <selector> <path>
 
 Clicks an element that triggers a download and saves the file to the specified path.
-Only works with a browser agent-browser launched; rejected over --cdp,
---auto-connect, or a provider because the remote endpoint names the saved file.
+Only works with a browser agent-browser launched. Over --cdp, --auto-connect,
+or a provider, the remote endpoint names the saved file.
+In a local headed Chromium session without --download-path, the browser saves
+the file first and this command moves it. To keep the download panel's Open
+file and Show in folder actions working, click the element and run
+`wait --download` without a path.
 Unknown flags are rejected. To pass a path that starts with `-`, put flags
 before `--`; values after `--` are positional.
 
@@ -2889,7 +2959,11 @@ Selector Wait Options:
 A load-state wait uses --timeout (or AGENT_BROWSER_DEFAULT_TIMEOUT) and fails when it expires.
 
 Download Options (with --download):
-  --timeout <ms>       Timeout in milliseconds for download to start
+  --timeout <ms>       Timeout in milliseconds for download to complete
+
+Omit the path to keep the file where the browser saved it. JSON returns the
+browser-reported path when available, or {"completed":true} when only completion
+is known. Providing a path requires a browser-reported local file.
 
 Wait for text to disappear:
   Use --fn or --state hidden to wait for text or elements to go away:
@@ -3474,6 +3548,11 @@ accepted. A label starts with a letter and contains only letters, digits, `-`, o
 or `T<N>` tab-id form. CDP target ids (from `tab list --json`) are also accepted
 as tab refs; unlike `t<N>` ids they stay stable across daemon restarts.
 Rejected labels preserve the current tab's refs and selected frame.
+In CDP sessions, `tab list` refreshes titles from responsive documents without
+switching tabs and uses the last known title when it cannot read the document.
+If the session has no browser, `tab list` returns an empty list.
+`tab new --background` keeps the visible tab selected and makes the new tab
+active for tool calls. Opening the first tab may display a browser window.
 
 Chrome throttles every tab that is not in front: timers slow to about one per
 second and animation frames stop. `tab keep live` keeps a tab running at full
@@ -3499,6 +3578,7 @@ Operations:
   list                       List open tabs with their ids and labels (default)
   new [url]                  Open a new tab
   new --label <name> [url]   Open a new tab with a label like `docs` or `app`
+  new --background [url]    Open a tab without selecting it in the window
   close [t<N>|label|target]  Close a tab (current if no ref given)
   keep <live|throttled|frozen> [t<N>|label|target]
                              Set how a tab runs while it is in the background
@@ -4878,6 +4958,13 @@ Batch:
   batch [options] ["cmd" ...] Execute multiple commands sequentially (args or stdin)
                               --bail stops on first error (default: continue all)
                               --omit-command uses a zero-based `index` field with --json
+
+Workspaces and workflows:
+  workspace list            List registered workspaces
+  workspace <operation>    Create, switch, close, hand off, or resume a named session
+  fast-observe [--full]     Read an incremental interactive snapshot
+  fast-act [--full]         Run one page command from JSON stdin and observe
+  workflow run             Run JSON steps or parallel workspace jobs from stdin
 
 Auth Vault:
   auth save <name> [opts]    Save auth profile (--url, --username, --password/--password-stdin)

@@ -23,8 +23,6 @@ The three live modes measure different things:
 
 The harness does not report absolute native UIA call counts, because role-dependent action and settable probes make that count inaccurate. Live Slack and Electron measurements need those apps installed and unlocked. Run them with the opt-in Windows live harness under `tests/e2e-windows/`, not with this benchmark.
 
-To produce the repo-wide report, run the probe A/B harness (`scripts/perf_ab_probe_test.py`). The report covers the HEAD vs merge-base fixture A/B and this benchmark.
-
 ## Electron and Chromium activation (Windows)
 
 Chromium and Electron apps publish their UI Automation tree when a client asks for it. The Windows adapter reads the tree through UI Automation; `snapshot --force-electron-a11y` is available for a process that exposes nothing until accessibility is forced. The benchmark reads standards-based trees and makes no activation claim.

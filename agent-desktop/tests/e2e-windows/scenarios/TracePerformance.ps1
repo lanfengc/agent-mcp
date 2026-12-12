@@ -4,10 +4,9 @@
     TracePerformance.ps1 - U10 approach item 8: a session with trace on
     produces per-process JSONL segments, artifact-mode actions use the
     session that created their refs, the trace event kinds expected for a
-    scripted interaction are present, and cost is measured under the probe
-    corpus methodology (min-of-seven, warm-up discarded, min/median/max
-    reported) - the vehicle this platform can actually run, per
-    probes/windows/FINDINGS.md A15-13.
+    scripted interaction are present. The performance measurement reports
+    the minimum, median, and maximum for seven runs after discarding the
+    warm-up, as specified in probes/windows/FINDINGS.md A15-13.
 
     `--session <id>` is set through `$env:AGENT_DESKTOP_SESSION` for the
     duration of each leg's Enter-Stage body rather than threaded through a

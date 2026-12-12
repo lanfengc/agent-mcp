@@ -130,3 +130,57 @@ fn geometry_gap_preserves_permanent_action_and_policy_refusals() {
         assert_eq!(error.code, code);
     }
 }
+
+#[test]
+fn scroll_to_is_actionable_when_live_bounds_are_unknown() {
+    let mut unbounded = evidence();
+    unbounded.bounds = None;
+    unbounded.state.offscreen = Some(true);
+    unbounded.available_actions = vec![crate::actions::capability::SCROLL_TO.into()];
+    let report = build_report(
+        StabilityExpectation::permissive(None),
+        &unbounded,
+        &ActionRequest::headless(Action::ScrollTo),
+        None,
+        crate::Deadline::after(1000).unwrap(),
+    )
+    .unwrap();
+    assert!(report.actionable, "{:?}", report.checks);
+}
+#[test]
+fn a_headed_click_with_a_verb_reaches_its_target_without_bounds() {
+    let mut evidence = evidence();
+    evidence.bounds = None;
+    let adapter = GeometryAdapter(HeadedFocus::WindowAndCursor);
+    let report = check_with_stability(
+        StabilityExpectation::permissive(None),
+        &evidence,
+        &ActionRequest::headed(Action::Click),
+        Some((&NativeHandle::null(), &adapter)),
+        crate::Deadline::standard().unwrap(),
+    )
+    .expect("an advertised verb answers the click without bounds");
+    assert!(report.actionable);
+    assert_eq!(
+        report.pointer_delivery,
+        super::super::PointerDelivery::Semantic
+    );
+    assert!(report.verified_point.is_none());
+}
+
+#[test]
+fn a_headed_click_without_a_verb_still_needs_geometry() {
+    let mut evidence = evidence();
+    evidence.bounds = None;
+    evidence.available_actions = Vec::new();
+    let adapter = GeometryAdapter(HeadedFocus::WindowAndCursor);
+    let error = check_with_stability(
+        StabilityExpectation::permissive(None),
+        &evidence,
+        &ActionRequest::headed(Action::Click),
+        Some((&NativeHandle::null(), &adapter)),
+        crate::Deadline::standard().unwrap(),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, crate::ErrorCode::ActionFailed);
+}

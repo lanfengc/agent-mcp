@@ -22,6 +22,8 @@ The workspace is Windows-only: the platform adapter, the CLI, the FFI crate and 
 cargo commands cover every package:
 
 ```bash
+bash scripts/verify.sh --gates                                # source, architecture and workflow checks
+bash scripts/verify.sh --full                                 # all checks and tests on an idle desktop
 cargo build                                                   # debug build
 cargo build --release -p agent-desktop                        # release CLI; CI fails it above 15 MB
 cargo test --workspace                                        # every test target
@@ -34,12 +36,11 @@ cargo tree -p agent-desktop-core                              # must name no pla
 powershell -NoProfile -File tests/e2e-windows/Run-E2E.ps1     # live Windows E2E; needs an exclusive desktop
 ```
 
-`scripts/cargo-test-isolated-home.sh test --workspace --lib` runs tests with a throwaway `HOME`, which keeps them out
+`scripts/cargo-test-isolated-home.sh test --workspace --lib` isolates `HOME` and `USERPROFILE`, which keeps them out
 of your real `~/.agent-desktop`. The pre-commit hook uses it.
 
-Enable the hook once per clone with `git config core.hooksPath .githooks`. For staged Rust or TOML changes it runs the
-source-rule scripts (`check-rust-file-size.sh`, `check-no-phase-references.sh`, `check-no-app-names.sh`, `check-stale-ref-constructor-misuse.sh`),
-fmt, clippy and library tests over the host set. FFI changes add the C ABI passthrough test and the cbindgen header
+The desktop hook lives in `.githooks/pre-commit`. For staged Rust or TOML changes it runs
+`bash scripts/verify.sh --quick` for source checks, fmt, clippy and library tests over the host set. FFI changes add the C ABI passthrough test and the cbindgen header
 check. Bypass it only in an emergency: `git commit --no-verify` or `SKIP_PRECOMMIT=1 git commit ...`.
 
 ## Where the truth lives
@@ -79,7 +80,7 @@ check. Bypass it only in an emergency: `git commit --no-verify` or `SKIP_PRECOMM
 - Use Conventional Commits: `feat:`, `fix:`, `feat!:` or a `BREAKING CHANGE:` footer, `docs:`, `style:`, `refactor:`,
   `perf:`, `chore:`, `ci:`, `test:`. Write `type: imperative summary` in lowercase after the colon, and say why.
 - Versions follow semver from 1.0.0. A release is one PR that bumps the workspace version in `Cargo.toml`,
-  `Cargo.lock`, `npm/package.json` and `CHANGELOG.md`. Merging it starts `.github/workflows/release.yml`, which
+  `Cargo.lock`, `npm/package.json`, `CHANGELOG.md` and `apps/docs/content/docs/changelog.mdx`. Merging it starts `.github/workflows/release.yml`, which
   publishes npm and the GitHub release; `docs/releasing.md` has the steps.
 
 ## Architecture
@@ -166,7 +167,7 @@ remain the transitive check.
 - **No inline comments.** Names carry the meaning. Standalone `//` lines, end-of-line `//` comments and non-doc
   `/* */` blocks are all rejected. The allowed forms are `///` on public items, only when the name is not enough, and
   `//!` module docs. `scripts/check-rust-file-size.sh` enforces this together with the size cap, through
-  `scripts/check_rust_comments.py`.
+  `scripts/check_rust_source.py`.
 - **No delivery-plan references in `crates/**` or `src/**`**: no phase, sub-phase, plan decision id (`KTD<n>`) or plan
   unit id (`U<n>`). Write what is true about the code and why. Probe ledger row ids such as `A15-7` are allowed and
   encouraged. `scripts/check-no-phase-references.sh` enforces this.
@@ -186,7 +187,7 @@ remain the transitive check.
 - Codes: `PERM_DENIED`, `ELEMENT_NOT_FOUND`, `APP_NOT_FOUND`, `ACTION_FAILED`, `ACTION_NOT_SUPPORTED`, `STALE_REF`,
   `AMBIGUOUS_TARGET`, `WINDOW_NOT_FOUND`, `PLATFORM_NOT_SUPPORTED`, `TIMEOUT`, `INVALID_ARGS`,
   `NOTIFICATION_NOT_FOUND`, `SNAPSHOT_NOT_FOUND`, `SANDBOX_NOT_FOUND`, `POLICY_DENIED`, `APP_UNRESPONSIVE`,
-  `INTERNAL`.
+  `TREE_TOO_LARGE`, `TEXT_DROPPED`, `INTERNAL`.
 - Exit codes: `0` success, `1` structured error, `2` argument or parse error.
 
 ## Output contract

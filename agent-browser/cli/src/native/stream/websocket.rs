@@ -405,6 +405,7 @@ async fn handle_connection(
             last_engine,
             recording,
             shutdown_rx,
+            session_name,
         )
         .await;
     } else {
@@ -445,6 +446,7 @@ async fn handle_ws_client(
     last_engine: Arc<RwLock<String>>,
     recording: Arc<Mutex<bool>>,
     mut shutdown_rx: watch::Receiver<bool>,
+    session_name: Arc<str>,
 ) {
     let callback =
         |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
@@ -499,6 +501,7 @@ async fn handle_ws_client(
         ack_tx,
         reply_tx,
         idle_activity.clone(),
+        session_name,
     )));
 
     {
@@ -667,6 +670,7 @@ async fn reader_loop(
     ack: watch::Sender<u64>,
     reply_tx: mpsc::Sender<String>,
     idle_activity: Arc<IdleActivity>,
+    session_name: Arc<str>,
 ) {
     while let Some(msg) = ws_rx.next().await {
         match msg {
@@ -704,21 +708,24 @@ async fn reader_loop(
                     }
                     continue;
                 }
-                if is_user_input_message_type(msg_type) {
-                    let live = firefox_live.read().await.clone();
-                    if let Some(live) = live {
-                        idle_activity.mark();
-                        firefox_stream::dispatch_input(&live, msg_type, &parsed).await;
-                        continue;
-                    }
+                if !is_user_input_message_type(msg_type) {
+                    continue;
+                }
+                let Ok(_workspace_guard) = crate::local::workspace::begin_automation(&session_name)
+                else {
+                    continue;
+                };
+                let live = firefox_live.read().await.clone();
+                if let Some(live) = live {
+                    idle_activity.mark();
+                    firefox_stream::dispatch_input(&live, msg_type, &parsed).await;
+                    continue;
                 }
                 let guard = client_slot.read().await;
                 if let Some(ref client) = *guard {
                     // Marked inside the guard: only input that reaches CDP
                     // counts as activity.
-                    if is_user_input_message_type(msg_type) {
-                        idle_activity.mark();
-                    }
+                    idle_activity.mark();
                     let sid = cdp_session_id.read().await;
                     dispatch_input(msg_type, &parsed, client, sid.as_deref(), &reply_tx).await;
                 }
@@ -1345,6 +1352,7 @@ mod tests {
                 ack,
                 reply_tx,
                 Arc::new(IdleActivity::new()),
+                Arc::from("dashboard-test"),
             )
             .await;
         });

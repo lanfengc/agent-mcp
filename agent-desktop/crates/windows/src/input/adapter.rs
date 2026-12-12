@@ -2,7 +2,7 @@ use crate::adapter::WindowsAdapter;
 use agent_desktop_core::{
     AdapterError, BackgroundClickOptions, BackgroundHoverOptions, BackgroundMenuLinkOptions,
     BackgroundMenuOptions, ClipboardContent, ClipboardFormat, Deadline, DragParams, InputOps,
-    InteractionLease, KeyCombo, MouseEvent, OperationReport, Point, WindowInfo,
+    InteractionLease, InteractionPolicy, KeyCombo, MouseEvent, OperationReport, Point, WindowInfo,
 };
 
 impl InputOps for WindowsAdapter {
@@ -84,6 +84,16 @@ impl InputOps for WindowsAdapter {
             options,
             lease.deadline(),
         )
+    }
+
+    fn mouse_click_for_window(
+        &self,
+        window_id: &str,
+        event: MouseEvent,
+        policy: InteractionPolicy,
+        lease: &InteractionLease,
+    ) -> Result<OperationReport, AdapterError> {
+        crate::actions::window_click::click_window(window_id, event, policy, lease.deadline())
     }
 
     fn mouse_event(

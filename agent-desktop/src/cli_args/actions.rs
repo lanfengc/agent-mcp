@@ -148,7 +148,7 @@ pub(crate) struct PressArgs {
         value_name = "COMBO",
         required_unless_present = "text",
         conflicts_with = "text",
-        help = "Key combo: return, escape, cmd+c, shift+tab ..."
+        help = "Key combo: return, escape, cmd+c, shift+tab ...; a side modifier is l or r plus a neutral name, such as lcmd rcmd lwin rwin lsuper rsuper lalt ralt lopt ropt lctrl rctrl lshift rshift, and the key may be one (lcmd+rcmd)"
     )]
     pub combo: Option<String>,
     #[arg(
@@ -172,7 +172,7 @@ pub(crate) struct PressArgs {
     #[arg(
         long = "receiver-hwnd",
         requires = "window_id",
-        help = "Child HWND from a fresh background click result to receive the key or text"
+        help = "Verified receiver HWND from a fresh background click. Required for --text in background-only mode"
     )]
     #[serde(default)]
     pub receiver_hwnd: Option<String>,

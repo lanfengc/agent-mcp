@@ -299,6 +299,10 @@ pub trait SystemOps: Send + Sync {
         Err(AdapterError::not_supported("wait_for_menu"))
     }
 
+    fn allow_focus_return(&self) -> bool {
+        true
+    }
+
     /// What the user sees in front. Cheap: the front guard polls it.
     fn read_front(&self, _deadline: Deadline) -> Result<crate::FrontView, AdapterError> {
         Err(AdapterError::not_supported("read_front"))
