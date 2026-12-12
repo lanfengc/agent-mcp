@@ -1,0 +1,31 @@
+{
+  "manifest_version": "0.3",
+  "name": "lanfengc-agent-desktop-strict",
+  "display_name": "agent-mcp Desktop (Strict Background)",
+  "version": "0.0.0",
+  "description": "Observe and operate supported desktop windows in strict background mode on Windows x64.",
+  "author": {
+    "name": "lanfengc",
+    "url": "https://github.com/lanfengc"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lanfengc/agent-mcp"
+  },
+  "support": "https://github.com/lanfengc/agent-mcp/issues",
+  "license": "Apache-2.0",
+  "compatibility": {
+    "platforms": ["win32"]
+  },
+  "server": {
+    "type": "binary",
+    "entry_point": "server/agent-desktop.exe",
+    "mcp_config": {
+      "command": "${__dirname}/server/agent-desktop.exe",
+      "args": ["mcp"],
+      "env": {
+        "AGENT_DESKTOP_BACKGROUND_ONLY": "1"
+      }
+    }
+  }
+}

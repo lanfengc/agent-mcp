@@ -2,6 +2,13 @@
 
 本仓库维护两个上游项目的 Windows 版本。升级时以 [第三方声明](../THIRD_PARTY_NOTICES.md) 中各项目的 `Snapshot` 为共同基线，合入新版变更，保留本地实现。独立开发的 `agent-android` 不参与上游合并。
 
+## 2026-12-12 · Windows 分发修订 v2026.12.12.1
+
+- 三个 EXE 沿用 v2026.12.12。新增[英文首页](../README.en.md)、[按服务配置](../docs/services.md)、[实测范围](../docs/compatibility.md)和桌面演示。普通模式和原有配置继续可用。
+- 首页桌面示例和单独的 MCPB 扩展显式启用严格后台模式。ZIP 保留三套入口、浏览器技能、可选 Codex 技能、许可和使用文档。Android 示例用当次查找结果里的引用和快照 ID，避免 PowerShell 将裸引用解释为参数展开。
+- 打包时逐项核对 ZIP 的文件哈希。MCPB 解包后按清单启动服务，检查严格模式和工具列表。发布包分别提供 SHA-256。构建命令见[打包说明](../docs/services.md#build)。
+- 验证 Codex 和 Claude Code 的用户级服务注册、读取和移除。PowerShell 中将浏览器的 `'core,tabs'` 作为一个参数传递。此轮未用真实账号执行模型任务，未在 Claude Desktop 中安装扩展。Edge 后台标签和 Android 真机结果仍待补充。
+
 ## 2026-12-12
 
 | 范围 | 本次改动 | 后续升级需要保留的行为 |

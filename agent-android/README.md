@@ -42,27 +42,38 @@ The corresponding CLI commands are `tap-target TARGET`, `input TEXT [--target ..
 
 ## Quick start
 
+From the root of the [extracted Windows release](https://github.com/lanfengc/agent-mcp/releases/latest) or the repository, run these commands in PowerShell. If several devices are connected, set `ANDROID_SERIAL` to the serial of your authorized test device before reading its screen.
+
 ```powershell
-agent-android doctor
-agent-android devices
-agent-android info
-agent-android screenshot --path shot.png
-agent-android snapshot
-agent-android find --text "Sign in"
-$snapshot = agent-android snapshot | ConvertFrom-Json
-agent-android tap --ref @a12 --snapshot-id $snapshot.data.snapshot_id
-agent-android type "hello world"
-agent-android key ENTER
-agent-android apps
-agent-android launch com.example.app
+$android = (Resolve-Path '.\bin\agent-android.exe').Path
+& $android doctor
+& $android devices
 ```
 
-To locate a control on the current screen, use a selector such as `text=Sign in`, `desc=Search` or `id=login_button`. Append `@2` to select the second match. For example, `agent-android scroll-to "text=Settings" --max 4` finds the item, then `agent-android tap-target "text=Settings"` locates it again and taps it.
+Once the selected device has status `device`, take a screenshot or read its UI tree.
 
-Pass a UTF-8 JSON file to `agent-android run-flow flow.json` to run a sequence and check the result. This example checks the foreground app and visible text. A failed assertion returns a nonzero exit code and a report with the failed step.
+```powershell
+& $android screenshot --path shot.png
+& $android snapshot
+```
+
+On a test screen, substitute the label of the control you intend to tap for `Search`. The lookup returns both the ref and the snapshot ID to pass with it. If there are multiple matches, narrow the lookup by resource ID or content description.
+
+```powershell
+$result = & $android find --text 'Search' --exact | ConvertFrom-Json
+if ($result.ok -and $result.data.count -eq 1) {
+    $target = $result.data.matches[0].ref
+    & $android tap --ref $target --snapshot-id $result.data.snapshot_id
+    & $android snapshot
+}
+```
+
+To locate a control by selector, use `text=Sign in`, `desc=Search` or `id=login_button`. Append `@2` to select the second match. For example, `& $android scroll-to 'text=Settings' --max 4` finds the item, then `& $android tap-target 'text=Settings'` locates it again and taps it.
+
+Pass a UTF-8 JSON file to `& $android run-flow flow.json` to run a sequence and check the result. This example verifies the foreground package and presence of UI nodes on any device language that exposes the Settings UI tree. A failed assertion returns a nonzero exit code and a report with the failed step.
 
 ```json
-{"name":"check settings","steps":[{"launch":"com.android.settings"},{"wait":1},{"assert":{"package":"com.android.settings","text":"Settings"}}]}
+{"name":"check settings","steps":[{"launch":"com.android.settings"},{"wait":1},{"assert":{"package":"com.android.settings","node_count_min":1}}]}
 ```
 
 Every command prints one JSON envelope to stdout and exits `0` on success or `1` on failure. The envelope contains `ok`, `command`, `version`, and either `data` or `error` with a stable `code` and an optional `suggestion`. A command line that does not parse never reaches a command: the argument parser prints its usage message to stderr and exits `2`, with no envelope. Write a negative coordinate as `--x1=-5`; `--x1 -5` reads `-5` as an option.
