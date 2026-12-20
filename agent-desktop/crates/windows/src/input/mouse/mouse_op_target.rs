@@ -9,8 +9,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::system::window::window_identity::WindowIdentityEvidence;
+use crate::system::window::window_input;
 use crate::system::window::window_ops::parse_handle;
-use crate::system::window::window_resolve::resolve_background_window;
 
 use super::menu_pointer::MenuPointer;
 use super::mouse_background::{ensure_client_point, point_to_native};
@@ -84,8 +84,11 @@ impl MenuTarget {
         away_point: &Point,
         deadline: Deadline,
     ) -> Result<Self, AdapterError> {
-        let live = resolve_background_window(window, deadline)?;
-        if window.bounds.is_some() && window.bounds != live.bounds {
+        let live = window_input::prepare(window, deadline)?;
+        if window.state.minimized != Some(true)
+            && window.bounds.is_some()
+            && window.bounds != live.bounds
+        {
             return Err(stale(
                 "The window moved or resized after its client coordinates were observed",
             ));

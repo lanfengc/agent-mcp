@@ -5,6 +5,7 @@ pub(crate) mod window_activate;
 pub(crate) mod window_enum;
 pub(crate) mod window_front;
 pub(crate) mod window_identity;
+pub(crate) mod window_input;
 pub(crate) mod window_op;
 pub(crate) mod window_op_capability;
 pub(crate) mod window_op_readback;

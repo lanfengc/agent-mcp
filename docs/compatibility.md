@@ -2,6 +2,22 @@
 
 [中文首页](../README.md) · [English results](#results) · [安装与校验](services.md)
 
+## 2026-12-19 · 本地构建
+
+以下结果来自本仓库的 Windows 程序，桌面基于 `1.4.1`，浏览器基于 `0.45.1`。没有使用个人浏览器资料或真实账号。
+
+| 环境 | 通过的场景 | 限制 |
+| --- | --- | --- |
+| Windows 桌面 | 严格后台模式下，`desktop_observe` 读出离屏测试表单。`desktop_act` 完成填写、等待、保存、再等待，文件与控件内容一致，表单没有获得焦点。另一次故意让核验超时，后续操作停止 | 已投递的操作可能生效。核验超时后应先观察，避免重复提交。未运行会打开系统菜单和改动剪贴板的全量交互测试 |
+| 普通模式前台接管 | 在当前输入桌面上用另一个窗口遮住目标。工具切到目标并通过 `SendInput` 点击。目标收到 1 次点击，遮挡窗口收到 0 次，结束后原前台窗口与光标位置均恢复 | 只验证了自建窗口。另一次按控件引用点击只触发一次，原焦点和光标恢复，`focus_returned` 返回 `false`。该字段还检查窗口层级，本次未单独验证层级 |
+| 最小化窗口 | 普通模式用 CLI 后台点击和 MCP `desktop_act` 操作最小化的自建窗口。窗口恢复，每次测试各收到 1 次点击。严格和只读模式均未恢复或点击 | 仅观察时不主动恢复。严格模式保留显式 `restore` |
+| 自绘窗口 | 控件树内容不足时，Windows OCR 读出自绘文字。空白测试画面返回 `blank_suspected`，最小化窗口保持最小化 | 画面可能确实为纯色。这一提示不能证明截图失败，也不能判断用户的意图 |
+| Chromium 150.0.7871.24 | 有界面和无界面模式均通过后台标签、已有空白页保留、操作后观察、双会话、交接、恢复、关闭确认和三次持久配置重启 | 只用本地测试页面。首次有界面启动仍会创建浏览器窗口 |
+| Edge 158.0.4370.33 | 修复隔离测试目录后，有界面与无界面均通过启动后等待 12 秒、原会话读回、后台标签点击、操作后观察、双会话、交接与恢复、关闭确认和连续三次重启 | 原测试环境缺少 Windows 标准应用数据目录，浏览器进程在启动后的快捷方式迁移中崩溃。[排查和修复记录](../customizations/README.md) |
+| Edge 原生下载面板 | 从本机页面下载测试 ZIP，核对文件内容。点击文件行的“打开文件”，7-Zip 打开目标包并显示测试文本。点击同一行的“打开所在文件夹”，资源管理器打开正确目录并选中该 ZIP | 使用独立有界面配置和系统文件关联。未指定 CLI 下载路径。仅验证了本地 ZIP 文件 |
+
+## 2026-12-12 · 已发布版本
+
 2026-12-12 · Windows 11 Pro x64，内部版本 26300。桌面、浏览器和 Android 分别使用 `1.4.1`、`0.45.0` 和 `0.1.0`。下表记录这台机器上实际检查的场景。
 
 | 环境 | 做了什么 | 结果和限制 |
@@ -23,6 +39,17 @@
 单次采样无法排除两次采样之间的短暂变化。实际应用可能自行激活、弹窗或忽略定向消息。请先用空白文档测试，报告问题时不要提交账号信息或私人屏幕内容。
 
 ## Results
+
+### Local build on 2026-12-19
+
+- **Desktop 1.4.1 with local changes.** The strict background test read an off-screen form, set a value, waited for it, saved the form and checked the result against the file. The form stayed unfocused. A failed verification stopped later steps. Check the window before retrying an action that may already have reached it.
+- **Window capture.** Windows OCR read text in a custom-drawn fixture. A blank frame raised `blank_suspected`. A minimized window stayed minimized. Tests that open system menus or change the clipboard were skipped.
+- **Browser 0.45.1 with Chromium 150.0.7871.24.** Headed and headless checks passed for background tabs, existing blank tabs, post-action observations, isolated sessions, handoff, resume, close confirmation and three restarts of a persistent profile.
+- **Edge 158.0.4370.33.** On an isolated Windows desktop, a headed browser kept the original tab ID and reported the second page as hidden. After 18 seconds the button click returned the expected text and title. A separate three-restart test left no spare startup tab. The incomplete Windows test profile caused a browser crash during startup. After fixing the profile layout, both headed and headless runs kept the same session through a 12-second pause and passed the full local workflow suite.
+- **Native downloads.** Edge downloaded a ZIP from a local test page. Its contents matched the expected bytes. The file row opened that archive in 7-Zip. The folder action opened File Explorer with that ZIP selected.
+- **Ordinary desktop input.** Both a CLI click and an MCP action restored a minimized test window and reached the button once. Strict mode and read-only mode left it minimized. With a covering window on the interactive desktop, the target received one physical click and the covering window received none. The original foreground window and cursor position were restored. A separate reference click also restored both, but its `focus_returned` check reported `false`. That check includes the window stacking order, which we did not verify separately.
+
+### Release on 2026-12-12
 
 Windows 11 Pro x64 build 26300, 2026-12-12. The release executables were desktop 1.4.1, browser 0.45.0 and Android 0.1.0.
 

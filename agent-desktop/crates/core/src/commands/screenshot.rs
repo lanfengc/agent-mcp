@@ -1,5 +1,5 @@
 use crate::{
-    AdapterError, AppError, Deadline, ErrorCode, ImageBuffer, WindowInfo,
+    AdapterError, AppError, Deadline, ErrorCode, ScreenshotCapture, WindowInfo,
     adapter::{PlatformAdapter, ScreenshotTarget},
     system::capture_token::CaptureToken,
 };
@@ -37,11 +37,12 @@ pub fn execute_with_deadline(
         ScreenshotTarget::ExactWindow(window) => Some(window.clone()),
         _ => None,
     };
-    let buf = adapter.screenshot(target, deadline)?;
-    let mut fields = capture_fields(window.as_ref(), &buf, adapter)?;
+    let capture = adapter.capture_screenshot(target, deadline, true)?;
+    let buf = &capture.image;
+    let mut fields = capture_fields(window.as_ref(), &capture, adapter)?;
 
     if args.ocr {
-        let result = adapter.ocr_image(&buf, args.ocr_language.as_deref(), deadline)?;
+        let result = adapter.ocr_image(buf, args.ocr_language.as_deref(), deadline)?;
         if let Some(found) = args
             .ocr_query
             .as_deref()
@@ -174,17 +175,24 @@ fn match_json(text: &str, line: &str, rect: &crate::Rect) -> Value {
     })
 }
 
-fn capture_fields(
+pub(super) fn capture_fields(
     window: Option<&WindowInfo>,
-    buf: &ImageBuffer,
+    capture: &ScreenshotCapture,
     adapter: &dyn PlatformAdapter,
 ) -> Result<Value, AppError> {
+    let buf = &capture.image;
     let mut fields = json!({
         "format": buf.format.as_str(),
         "width": buf.width,
         "height": buf.height,
         "scale_factor": buf.scale_factor
     });
+    if let Some(backend) = capture.backend {
+        fields["capture_backend"] = json!(backend);
+    }
+    if let Some(blank) = capture.blank_suspected {
+        fields["blank_suspected"] = json!(blank);
+    }
     if let Some(window) = window
         && let Some(window_bounds) = window.bounds
     {
@@ -202,7 +210,7 @@ fn capture_fields(
     Ok(fields)
 }
 
-fn resolve_target(
+pub(super) fn resolve_target(
     args: &ScreenshotArgs,
     adapter: &dyn PlatformAdapter,
     deadline: crate::Deadline,
@@ -254,7 +262,7 @@ fn resolve_target(
     Ok(ScreenshotTarget::FullScreen)
 }
 
-fn require_process_identity(window: &crate::WindowInfo) -> Result<(), AppError> {
+pub(super) fn require_process_identity(window: &crate::WindowInfo) -> Result<(), AppError> {
     if window
         .process_instance
         .as_deref()

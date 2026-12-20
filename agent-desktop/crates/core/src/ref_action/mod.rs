@@ -15,6 +15,7 @@ pub(crate) mod presentation;
 pub(crate) mod ref_action_actionability;
 pub(crate) mod ref_action_context;
 pub(crate) mod ref_action_dispatched;
+pub(crate) mod ref_action_foreground;
 pub(crate) mod ref_action_landing;
 pub(crate) mod ref_action_poll;
 pub(crate) mod ref_action_poll_state;

@@ -76,3 +76,20 @@ fn an_unestablished_owner_is_not_covered() {
     assert!(error.message.contains("could not be established"));
     assert!(!error.message.contains("covers"));
 }
+
+#[test]
+fn physical_click_requires_positive_evidence_that_semantic_delivery_never_started() {
+    use crate::system::window::window_input::needs_physical_click;
+    use agent_desktop_core::DeliverySemantics;
+
+    let absent = AdapterError::new(ErrorCode::ActionFailed, "No click route")
+        .with_details(serde_json::json!({"rungs": []}))
+        .unsent();
+    assert!(needs_physical_click(&absent));
+    assert!(!needs_physical_click(
+        &absent.with_disposition(DeliverySemantics::uncertain())
+    ));
+    assert!(!needs_physical_click(&covered(
+        "A different window covers the point"
+    )));
+}

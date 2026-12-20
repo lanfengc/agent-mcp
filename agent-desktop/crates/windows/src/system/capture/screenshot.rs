@@ -2,7 +2,7 @@
 
 use agent_desktop_core::{
     AdapterError, Deadline, DeliverySemantics, DisplayInfo, ErrorCode, ImageBuffer, Rect,
-    ScreenshotTarget, WindowInfo,
+    ScreenshotCapture, ScreenshotTarget, WindowInfo,
 };
 
 use super::capture_backend::{CaptureSubject, capture_with_precedence};
@@ -16,21 +16,30 @@ pub(crate) fn screenshot(
     target: ScreenshotTarget,
     deadline: Deadline,
 ) -> Result<ImageBuffer, AdapterError> {
-    dispatch_target(target, deadline).map_err(not_delivered)
+    capture_screenshot(target, deadline, true).map(|capture| capture.image)
+}
+
+pub(crate) fn capture_screenshot(
+    target: ScreenshotTarget,
+    deadline: Deadline,
+    allow_restore: bool,
+) -> Result<ScreenshotCapture, AdapterError> {
+    dispatch_target(target, deadline, allow_restore).map_err(not_delivered)
 }
 
 fn dispatch_target(
     target: ScreenshotTarget,
     deadline: Deadline,
-) -> Result<ImageBuffer, AdapterError> {
+    allow_restore: bool,
+) -> Result<ScreenshotCapture, AdapterError> {
     deadline.ensure_remaining()?;
     match target {
-        ScreenshotTarget::Screen(index) => capture_screen(index, deadline),
+        ScreenshotTarget::Screen(index) => capture_screen(index, deadline).map(Into::into),
         ScreenshotTarget::Display { index, expected } => {
-            capture_display(index, &expected, deadline)
+            capture_display(index, &expected, deadline).map(Into::into)
         }
-        ScreenshotTarget::ExactWindow(window) => capture_window(&window, deadline),
-        ScreenshotTarget::FullScreen => capture_screen(0, deadline),
+        ScreenshotTarget::ExactWindow(window) => capture_window(&window, deadline, allow_restore),
+        ScreenshotTarget::FullScreen => capture_screen(0, deadline).map(Into::into),
     }
 }
 
@@ -65,13 +74,14 @@ pub(crate) fn capture_display(
     let after = display_at(raw_index, deadline)?;
     deadline.ensure_remaining()?;
     verify_display_identity(index, &current, &after)?;
-    Ok(captured)
+    Ok(captured.image)
 }
 
 pub(crate) fn capture_window(
     window: &WindowInfo,
     deadline: Deadline,
-) -> Result<ImageBuffer, AdapterError> {
+    allow_restore: bool,
+) -> Result<ScreenshotCapture, AdapterError> {
     if window.process_instance.is_none() {
         return Err(AdapterError::new(
             ErrorCode::InvalidArgs,
@@ -96,6 +106,7 @@ pub(crate) fn capture_window(
         CaptureSubject::Window {
             handle,
             scale_factor: scale,
+            allow_restore,
         },
         deadline,
     )?;

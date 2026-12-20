@@ -52,6 +52,10 @@ env = { AGENT_DESKTOP_BACKGROUND_ONLY = "1" }
 - 撤销首页的用户级注册可用 `codex mcp remove agent-desktop` 或 `claude mcp remove --scope user agent-desktop`。手动配置只删除相应条目。扩展从客户端移除。
 - To undo the user-level CLI setup, run `codex mcp remove agent-desktop` or `claude mcp remove --scope user agent-desktop`. For manual setup remove just that service entry. Uninstall extensions from the client.
 
+新构建可将桌面服务参数设为 `["mcp", "--tools", "core"]`。它只列出 `desktop_list_windows`、`desktop_observe`、`desktop_act`、`desktop_wait`、`desktop_restore` 和 `desktop_skills_get`。默认 `["mcp"]` 包含全部接口。严格模式由环境变量单独控制。
+
+For the six desktop tools above, start the new build with `mcp --tools core`. Keep `mcp` for the full catalog. The background-only environment setting applies to both profiles.
+
 ## Browser
 
 从 ZIP 解压后的 `agent-mcp` 目录打开 PowerShell，下面两行注册命令只选当前客户端的一行。专用会话会保留登录。可用 `.\bin\agent-browser.exe install` 安装 Chrome for Testing，或通过服务环境变量 `AGENT_BROWSER_EXECUTABLE_PATH` 指定本机 Chrome 或 Edge 的绝对路径。

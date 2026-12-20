@@ -14,6 +14,7 @@ fn permission_report_is_collected_only_for_permission_consumers() {
     let batch = Commands::Batch(crate::cli_args::batch::BatchArgs {
         commands_json: r#"[{"command":"status","args":{}}]"#.into(),
         stop_on_error: false,
+        target_window: None,
         timeout_ms: 1,
     });
     let open_system_surface =
@@ -123,6 +124,7 @@ fn invalid_snapshot_root_is_rejected_before_permission_preflight() {
         root: Some("bad-root".into()),
         timeout_ms: None,
         force_electron_a11y: false,
+        observe: None,
     });
 
     let err = validate_args(&command).expect_err("invalid root fails first");
@@ -315,6 +317,7 @@ fn a_bad_batch_entry_is_refused_before_the_permission_report_is_read() {
         )
         .into(),
         stop_on_error: false,
+        target_window: None,
         timeout_ms: 1,
     });
 
@@ -329,6 +332,7 @@ fn a_batch_asks_for_a_permission_report_only_when_an_entry_reads_one() {
         requires_permission_report(&Commands::Batch(crate::cli_args::batch::BatchArgs {
             commands_json: json.into(),
             stop_on_error: false,
+            target_window: None,
             timeout_ms: 1,
         }))
     };

@@ -342,6 +342,7 @@ pub(crate) fn load_ref_entry(ref_id: &str, context: &CommandContext) -> Result<R
             return Err(AppError::stale_ref(ref_id));
         }
     };
+    context.check_ref_window(&entry)?;
     tracing::debug!(
         "resolve: {} -> pid={} role={} name_chars={:?}",
         ref_id,

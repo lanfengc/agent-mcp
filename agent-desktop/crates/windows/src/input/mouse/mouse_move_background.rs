@@ -14,8 +14,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SystemParametersInfoW, WM_MOUSEMOVE, WM_NCHITTEST,
 };
 
+use crate::system::window::window_input;
 use crate::system::window::window_ops::{parse_handle, window_id};
-use crate::system::window::window_resolve::resolve_background_window;
 
 use super::mouse_background::{
     ensure_client_point, invalid_target, native_failure, pack_point, point_to_native, post_message,
@@ -110,7 +110,7 @@ pub(super) fn resolve_move_target(
 ) -> Result<MoveTarget, AdapterError> {
     deadline.ensure_remaining()?;
     point.validate()?;
-    let verified = resolve_background_window(window, deadline)?;
+    let verified = window_input::prepare(window, deadline)?;
     if !client_coordinates && window.bounds.is_some() && window.bounds != verified.bounds {
         return Err(AdapterError::new(
             ErrorCode::StaleRef,

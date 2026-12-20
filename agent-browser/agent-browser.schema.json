@@ -112,6 +112,10 @@
       "type": "boolean",
       "description": "Enable WebGPU. Defaults to false."
     },
+    "smoothScrolling": {
+      "type": "boolean",
+      "description": "Keep native smooth scrolling, so scroll and scrollintoview animate. An attached browser takes it in place. Defaults to false."
+    },
     "noWebmcp": {
       "type": "boolean",
       "description": "Disable experimental WebMCP support, which is enabled by default for locally launched Chrome. Can also be set with AGENT_BROWSER_NO_WEBMCP."
@@ -144,6 +148,10 @@
       "type": "string",
       "description": "WebSocket discovery and handshake headers supplied as a JSON-formatted string. Headers follow their CDP endpoint."
     },
+    "capabilities": {
+      "type": "string",
+      "description": "JSON string of WebDriver capabilities for the configured default CDP or provider endpoint."
+    },
     "autoConnect": {
       "type": "boolean",
       "description": "Auto-discover and connect to a running Chrome instance."
@@ -169,10 +177,19 @@
       "type": "boolean",
       "description": "Wrap page output in boundary markers for LLM safety."
     },
+    "observe": {
+      "type": "boolean",
+      "description": "Include a post-action snapshot or delta in supported command results. Defaults to false."
+    },
     "maxOutput": {
       "type": "integer",
       "minimum": 0,
       "description": "Max characters for page output (truncates beyond limit)."
+    },
+    "maxSessions": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Refuse to start a new session daemon when this many are running in the socket directory. 0 or unset means unlimited."
     },
     "allowedDomains": {
       "type": "array",

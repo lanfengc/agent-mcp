@@ -46,7 +46,8 @@ pub(crate) fn capture_window(
     handle: WindowHandle,
     scale_factor: f64,
     deadline: Deadline,
-) -> Result<ImageBuffer, AdapterError> {
+    allow_restore: bool,
+) -> Result<agent_desktop_core::ScreenshotCapture, AdapterError> {
     deadline.ensure_remaining()?;
     ensure_handle_alive(handle)?;
     ensure_window_is_pumping(handle)?;
@@ -55,7 +56,8 @@ pub(crate) fn capture_window(
     let (mut width, mut height) = window_capture_size(handle)?;
     let pixels =
         if iconic {
-            if crate::system::background::background_only()?
+            if !allow_restore
+                || crate::system::background::background_only()?
                 || std::env::var_os("AGENT_DESKTOP_NO_CAPTURE_RESTORE").as_deref()
                     == Some(std::ffi::OsStr::new("1"))
             {
@@ -73,13 +75,18 @@ pub(crate) fn capture_window(
     let stride = width
         .checked_mul(4)
         .ok_or_else(|| AdapterError::internal("window capture stride overflowed"))?;
+    let blank_suspected = super::frame_quality::frame_appears_blank(&pixels, width, height);
     let png = encode_bgra_to_png(&pixels, width, height, stride, deadline)?;
-    Ok(ImageBuffer {
-        data: png,
-        format: ImageFormat::Png,
-        width,
-        height,
-        scale_factor,
+    Ok(agent_desktop_core::ScreenshotCapture {
+        image: ImageBuffer {
+            data: png,
+            format: ImageFormat::Png,
+            width,
+            height,
+            scale_factor,
+        },
+        backend: Some("print_window"),
+        blank_suspected: Some(blank_suspected),
     })
 }
 
@@ -169,15 +176,6 @@ fn capture_after_temporary_restore(
     deadline.ensure_remaining()?;
     let (width, height) = window_capture_size(handle)?;
     let pixels = print_window_bgra(handle, width, height)?;
-    if frame_appears_empty(&pixels) {
-        return Err(AdapterError::new(
-            ErrorCode::ActionFailed,
-            "The minimized window did not paint a frame after a temporary restore",
-        )
-        .with_suggestion(
-            "Restore the window with 'restore', capture it while visible, then minimize it again",
-        ));
-    }
     drop(guard);
     Ok((pixels, width, height))
 }
@@ -284,7 +282,7 @@ fn print_window_bgra(
     if !frame_appears_empty(&full) {
         return Ok(full);
     }
-    capture_with_flags(handle, width, height, 0)
+    Ok(capture_with_flags(handle, width, height, 0).unwrap_or(full))
 }
 
 fn capture_with_flags(

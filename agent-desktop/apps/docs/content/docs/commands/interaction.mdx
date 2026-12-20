@@ -6,7 +6,7 @@ description: Reference for click, double-click, triple-click, right-click, type,
 
 Every command here acts on one element. Pass the qualified ref from [`snapshot`](/desktop/commands/observation#snapshot) or [`find`](/desktop/commands/observation#find), such as `@s8f3k2p9:e1`; a bare `@e1` is rejected with `INVALID_ARGS`.
 
-By default these commands run headless: semantic accessibility calls that do not take focus, move the cursor, synthesize keys, or use the clipboard. If no semantic path exists, the action fails closed. The global `--headed` flag permits physical input and focus changes; see [Headed mode](/desktop/guides/headed-mode). The examples on this page are real output from Notepad on Windows unless noted.
+These commands prefer semantic accessibility calls. Ordinary mode restores a minimized window when taking action on one of its refs. Click gestures and text entry can use physical input when the semantic route sends nothing. Strict background mode keeps the foreground and pointer in place. The global `--headed` flag selects headed mode explicitly. See [Headed mode](/desktop/guides/headed-mode). The examples on this page are real output from Notepad on Windows unless noted.
 
 ## Result shape
 
@@ -118,7 +118,7 @@ agent-desktop click <REF> [--timeout-ms MS]
 
 The result is the one in [Result shape](#result-shape). A click usually ends `delivered_unverified`, because a delivered activation does not prove the app acted on it: verify by reading the UI, and check `data.surfaces`.
 
-`click` uses an element's semantic action in both modes. See [Windows](/desktop/platforms/windows) for what works headless.
+`click` tries the element's semantic action first. Ordinary mode can use a verified physical point when no semantic route delivers. See [Windows](/desktop/platforms/windows) for available background actions.
 
 ## double-click
 
@@ -257,7 +257,7 @@ Sets keyboard focus on an element without clicking it.
 agent-desktop --headed focus <REF> [--timeout-ms MS]
 ```
 
-Moving focus can change the foreground, so headless it returns `POLICY_DENIED`:
+Ordinary mode can focus a control in a verified window directly. Strict background mode returns `POLICY_DENIED` for a focus change.
 
 ```json
 {

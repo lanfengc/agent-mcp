@@ -121,6 +121,18 @@ fn guest_json_is_passed_through_instead_of_being_read_as_the_host_envelope() {
 }
 
 #[test]
+fn interrupted_action_does_not_suggest_replaying_input() {
+    let tool = super::super::profile::tools(true)
+        .into_iter()
+        .find(|tool| tool.name == "desktop_act")
+        .unwrap();
+    let result = tool_result(&tool, b"", b"", "interrupted", false);
+    assert_eq!(result["isError"], true);
+    let error = &result["structuredContent"]["error"];
+    assert_eq!(error["disposition"]["retry"], "unsafe");
+}
+
+#[test]
 fn a_failed_guest_keeps_its_output_and_reports_the_failure() {
     let tool = tool_at(&["sandbox", "exec"]);
     let result = tool_result(&tool, b"boom\n", b"", "exit status: 3", false);

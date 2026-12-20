@@ -34,4 +34,17 @@ pub(crate) struct SnapshotArgs {
     )]
     #[serde(default)]
     pub force_electron_a11y: bool,
+    #[arg(
+        long,
+        value_name = "MODE",
+        help = "Observe --window-id via auto (tree, OCR, image), tree, ocr or image"
+    )]
+    pub observe: Option<agent_desktop_core::commands::observe::Mode>,
+}
+
+impl SnapshotArgs {
+    pub(crate) fn may_capture(&self) -> bool {
+        self.observe
+            .is_some_and(|mode| mode != agent_desktop_core::commands::observe::Mode::Tree)
+    }
 }

@@ -15,17 +15,23 @@ description: 通过本机 agent-mcp 操作专用外部浏览器、Windows 原生
 2. 对当前页取 `snapshot -i`，用本次快照返回的引用操作。例如在 PowerShell 中把引用写成 `'@e3'`。导航、弹层或界面更新后重新取快照。遇到浏览器原生遮挡时，通过桌面工具定位同一进程、窗口及实际可见的控件。
 3. 操作完成后，读取最新页面状态，核对预期结果。提交、发送或保存返回超时，先查实际记录或回执再决定是否重试。
 4. 新任务需要独立页时用 `agent_browser_tab_new` 的 `background: true` 或 `tab new --background <url>`，记录返回的标签 ID。工具当前页可能与用户看到的页面不同，先核对 URL 和标签 ID。
-5. 测试结束后，重新列出标签，只清理本次创建、未被用户接管的临时页。如果整个专用会话由本次测试启动，确认没有其他任务或需保留的页面后关闭该会话，保留配置目录和登录态。已有窗口和原有标签照常保留。不能仅凭标题为 New tab 或空白地址判断归属。个人浏览器和其他工具的登录数据均不接入。
+5. 先核对项目约定。要求保留的专用会话延续进程、窗口和登录，只有用户明确要求关闭时才按归属回收。其余会话在测试结束后重新列出标签，只清理本次创建、未被接管且无需保留的临时页。整个会话由本次启动且没有其他任务或需保留的页面时可关闭，保留配置目录和登录态。已有窗口和原有标签照常保留。不能仅凭空白地址或标题判断归属。个人浏览器和其他工具的登录数据均不接入。
 
 启用 `core,tabs` 后，可用 `agent_browser_workspace_create` 登记已有专用会话。`agent_browser_workspace_switch` 返回会话名，后续调用继续显式传入。用户接管时用 `agent_browser_handoff` 暂停该会话，用户交还操作权后用 `agent_browser_resume`，立即重新观察目标。接管期间不要换会话绕过暂停。
 
 需要紧凑快照时用 `agent_browser_fast_observe`。已确认的单步操作可用 `agent_browser_fast_act` 执行并观察。若返回 `actionCompleted: true` 且快照缺失，只重试观察。多个已确定的页面操作可用 `agent_browser_batch` 或 `agent_browser_workflow_run`。并行任务限已登记的独立本地会话，逐项查看结果和已完成步骤，避免重复提交。详见浏览器核心技能的 `references/commands.md` 和 `references/session-management.md`。
 
+新版浏览器的普通点击、填写和批处理可以传 `observe: true`，读取 `data.observation` 里的页面变化。观察失败或被跳过时，先查动作自身的结果，避免重复提交。
+
 ## Windows 桌面
+
+1. 从 `desktop_list_windows` 核对目标，传 `window_id` 给 `desktop_observe`。默认优先读控件树，内容不足时尝试本机 OCR，再返回目标窗口图像。只读控件树用 `mode: "tree"`，图标或自绘区域用 `mode: "image"`。遇到 `blank_suspected: true` 先核实窗口，暂停坐标操作。
+2. 同一窗口中已经确定的动作可以交给 `desktop_act`。传 `window_id` 和 `steps`，每步写 `command` 与 `args`。例如 `set-value` 传 `ref_id` 和 `value`，再用 `wait` 传同一引用的 `element`、`predicate: "value"` 和 `value` 核对输入。界面可能变化时拆成两次调用，中间重新观察。
+3. 用 `summary.satisfied_waits` 和各步回执检查成功条件。失败后读 `error.details.results`，已完成的步骤不会回滚。输入框有值只能证明填入，保存或发送仍要核实实际结果。
 
 当桌面服务设置 `AGENT_DESKTOP_BACKGROUND_ONLY=1` 时，使用已核实窗口的新引用或 `window_id`。鼠标经过窗口或用户激活窗口时可以继续定向操作，无需切换焦点。页面或输入目标发生变化时先重新观察。遇到 `POLICY_DENIED` 就停下受限步骤，禁止绕过策略改用系统输入或剪贴板。
 
-最小化窗口不会为截图或输入临时还原。任务明确要求还原时用 `desktop_restore` 指定 `window_id`，随后重新取快照。遇到 `blocking_window_id` 先观察弹窗，按任务授权决定如何处理。窗口位置、大小或 DPI 改变后重新截图。桌面输入锁只覆盖单次操作，同一窗口的多步任务要串行执行。
+普通模式对已确认的窗口执行输入时会按需还原。后台路径无法执行且尚未投递时，可立即切前台使用系统鼠标或键盘，不需要等待用户空闲。单纯观察时保持窗口状态。严格模式下只能显式调用 `desktop_restore` 还原窗口，随后重新取快照。遇到 `blocking_window_id` 先观察弹窗，按任务授权决定如何处理。窗口位置、大小或 DPI 改变后重新截图。桌面输入锁只覆盖单次操作，同一窗口的多步任务要串行执行。
 
 首次使用运行 `agent-desktop skills get desktop` 和 `agent-desktop skills get platform`。优先使用后台操作。先用 `desktop_list_windows` 核对目标进程、窗口标题和最小化状态，再用同一 `window_id` 获取新快照。其他会话正在使用该窗口时先协调时段。
 
@@ -37,7 +43,7 @@ description: 通过本机 agent-mcp 操作专用外部浏览器、Windows 原生
 - 菜单项名称和坐标以当前窗口的快照或截图为准。操作后核对目标界面的标题、控件或状态变化，并确认菜单已收起。结果不明确时先重新观察。
 - 定向按键用 `desktop_press` 并传 `window_id`、`background: true` 和单个具名键 `combo`。输入文字传 `text`，严格模式下必须指定 `receiver_hwnd`。先确认输入框，再用该次后台点击回执中的 `target_hwnd`。部分投递或结果不明时先读回内容，避免重复输入。
 - 已打开的 MCP 连接若仍显示旧参数，可通过 `desktop_batch` 执行一条 `press`，在该条目的 `args` 中传同样的 `window_id`、`text` 和 `receiver_hwnd`。新连接会直接提供这些参数。
-- 动作后读回同一窗口的快照或截图，核对界面变化。收到 `delivered_unverified`、超时或部分投递时先对账。后台任务中保持当前前台、系统鼠标和剪贴板，最小化窗口等待恢复后再取图。前台输入、临时还原和移动真实鼠标只用于用户明确授权的前台任务。
+- 动作后读回同一窗口的快照或截图，核对界面变化。收到 `delivered_unverified`、超时或部分投递时先对账。严格模式保持当前前台、系统鼠标和剪贴板。普通模式必要时直接接管，完成后检查原窗口是否恢复焦点。不要把已投递的点击自动再执行一次。
 
 ## Android
 

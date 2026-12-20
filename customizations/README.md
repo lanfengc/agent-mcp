@@ -2,6 +2,27 @@
 
 本仓库维护两个上游项目的 Windows 版本。升级时以 [第三方声明](../THIRD_PARTY_NOTICES.md) 中各项目的 `Snapshot` 为共同基线，合入新版变更，保留本地实现。独立开发的 `agent-android` 不参与上游合并。
 
+## 2026-12-19 · Edge 断线与普通模式输入
+
+- **断线原因**　有界面和无界面 Edge 158 都产生了浏览器主进程崩溃转储，异常是 `0x80000003`，位置为 `msedge.dll+0x79ca269`。启动后的快捷方式迁移查询隐式应用快捷方式目录失败，浏览器退出后，等待 CDP 回执的请求才报告连接关闭。[Chromium 的 Windows 目录解析](https://github.com/chromium/chromium/blob/main/base/base_paths_win.cc)通过 Windows Shell 查找漫游应用数据目录。
+- **修复**　原测试把 `APPDATA`、`LOCALAPPDATA` 指向临时用户目录外的两个空目录。直接调用 `SHGetFolderPathW` 时，查询漫游目录返回 `0x80070003`。在临时 `USERPROFILE` 下创建 `AppData\Roaming`、`AppData\Local` 并分别设置对应环境变量后，系统查询返回成功。修复位于隔离测试脚本。保留浏览器原有启动参数和登录配置，不更改系统任务栏，不自动重放已发出的动作。
+- **回归**　新增等待 12 秒后检查原进程会话和标题的测试，防止把无声重启当成成功。有界面和无界面 Edge 完整用例通过。另用原生面板打开下载的 ZIP 和所在文件夹，确认 7-Zip 显示测试文件、资源管理器选中同一 ZIP。测试结束后关闭本次临时会话、压缩包窗口和文件夹标签。
+- **普通模式**　操作前核验窗口、进程和进程实例，按需还原最小化窗口。优先后台，支持回退的操作在确认尚未投递时可直接切换前台。无需等待用户空闲。已经投递或回执不明时不自动重复。只读、严格后台和目标身份检查继续生效。
+- **桌面回归**　自建窗口的 CLI 和 MCP 各验证一次还原和点击。严格与只读模式均保持最小化且零投递。真实输入桌面上用另一个测试窗口遮挡目标，验证只点击目标一次，并核对原前台窗口和指针位置已恢复。新增离屏回归，核对严格模式拒绝后普通模式仍可还原、点击并保持后台。
+- **最终回归**　格式、架构、Rust 源码规则、四个包的 Clippy 和定制检查通过。并发全测曾有 9 项核心用例失败。最终以 2 个测试线程重跑 CLI、核心库、FFI 和相关集成及文档测试，共 3,005 项通过、0 项失败、1 项默认忽略。另有 8 项 Windows 定向测试通过。未在使用中的桌面启动会操作系统菜单和剪贴板的整套交互测试。
+- **补充核验**　普通模式按引用点击遮挡的测试按钮，设置 24 秒超时，约 0.78 秒后完成，按钮只触发一次。显式 `focus` 单独测试成功。引用点击回执的 `focus_returned` 为 `false`，独立采样确认原前台窗口与光标已恢复。该字段还要求窗口层级通过验证。新版 `bin/agent-desktop.exe` 与 Release 的 SHA-256 均为 `D8A9DB707AE72D7A947C00F1A332BF86B1204D56FE811E2668BAF12F1EFB1C49`。本次浏览器修复只涉及测试环境，沿用前一轮生成的浏览器程序。
+
+## 2026-12-19 · 先更新上游，再整合 Windows 窗口操作
+
+- **上游基线**　核对两个项目的稳定标签。`agent-desktop` 仍为 [v1.4.1](https://github.com/vercel-labs/agent-desktop/releases/tag/v1.4.1)。`agent-browser` 从 v0.45.0 更新到 [v0.45.1](https://github.com/vercel-labs/agent-browser/releases/tag/v0.45.1)。按 93 个上游提交生成预览，逐项审查 76 个需处理的路径，包括移动的 CLI 集成测试、已删除的平台文件和 Windows 说明。Android 保持原样。
+- **浏览器**　合并操作后观察、会话数量控制、Firefox BiDi、远端 WebDriver、现有会话录制和页面引用修复。没有引入 iOS、Appium、本地 Safari 或 Ladybird。保留登录资料、后台标签归属、原生下载、交接和工作区限制。新版快速关闭路径要遵守交接并保留工作区注销回执。查询空会话的标签时禁止隐式启动。两处均已加入升级检查。
+- **Windows**　借鉴 [OpenSkydive](https://github.com/Mars-CRM-Agent/OpenSkydive/tree/65bc6751e5cd11f145b451571cf970c05e495209) 的分级观察思路，复用现有 Rust 适配器。没有引入额外模型、服务或运行时。`desktop_observe` 优先返回目标控件树，再尝试 Windows OCR 和同一张图像。近乎单色的 WGC 截图会在剩余时间内尝试同一窗口的 PrintWindow。两种方式都不能确认画面时，保留 `blank_suspected` 提示。自动观察不还原最小化窗口。
+- **同窗操作**　`desktop_act` 和 `batch --target-window` 先检查所有步骤，再逐步核对窗口、进程 ID 和进程实例。可用 `wait` 核验结果。失败后停止，已执行步骤不会回滚。缺失完整回执或已投递后核验超时，先重新观察，不重放整组操作。保留原有 77 个工具，默认增加两个入口。可选 `mcp --tools core` 只暴露 6 个入口，不改变严格后台、只读或命令白名单策略。
+- **桌面验证**　隔离 HOME、USERPROFILE 和私有短临时目录后，CLI、核心和 FFI 共 3,001 项通过、1 项忽略。Windows 截图定向测试通过 9 项。格式、Clippy、文件大小和架构检查通过。发布版在独立后台窗口完成填写、保存、读回和失败后停止。自绘文字通过本地 OCR 读出，空白画面返回提示，最小化窗口保持最小化。新增可重复执行的离屏窗口用例，检查表单回执、截图和焦点。没有在使用中的桌面运行会操作系统菜单和剪贴板的全量 Windows 测试。
+- **会话与启动页**　仅复用本次受控启动产生、标记和导航历史都匹配的标签，已有空白标签按原样保留。修正 Windows 下后台进程继承输出管道导致的等待。增加 `--observe` 与快速操作连续调用、冷启动查询、交接与关闭的验证。配置文件和公开架构同步加入 `observe` 与远端 WebDriver 的 `capabilities`。
+- **浏览器验证**　Rust 单元测试分组复查共 3,777 项通过、446 项忽略。旧的域名解析测试仍失败，这台机器将 `example.com` 解析为 `198.18.2.35`，相关源码与上次导入相同。Windows 集成测试 64 项通过、22 项忽略。Node 启动器 21 项、仪表板 9 项、文档 54 项和路由 431 项通过。重新构建仪表板和文档。Chromium 150 的无界面和有界面测试均通过，覆盖两个会话、三次重启、保留已有空白页、人工接管、恢复和关闭确认。Edge 158 单独记录在[兼容性实测](../docs/compatibility.md)中。
+- **分发验证**　使用 Windows 构建脚本分别刷新两个程序和浏览器技能。浏览器 Release 临时使用 16 个代码生成单元并关闭 LTO，项目默认设置不变。源码、定制检查和浏览器技能副本校验通过。`bin` 中的程序与本次 Release 产物逐项比对 SHA-256 一致。桌面为 `DA8F590E80F8382D2F5D4BE5C24664716A1750FAE3EFA6B6F5500BADCA8ABB6B`，浏览器为 `2426890765E666FD330B6F72ECDE080B95A402AEED6815BCA45BE8703FA88626`。
+
 ## 2026-12-12 · Windows 分发修订 v2026.12.12.1
 
 - 三个 EXE 沿用 v2026.12.12。新增[英文首页](../README.en.md)、[按服务配置](../docs/services.md)、[实测范围](../docs/compatibility.md)和桌面演示。普通模式和原有配置继续可用。
@@ -109,10 +130,16 @@ $ab = (Resolve-Path '.\bin\agent-browser.exe').Path
    .\scripts\check-customizations.ps1
    ```
 
-7. 如需验证浏览器实际行为，向下列命令提供本机 Chromium 可执行文件的绝对路径。它使用隔离的临时目录与本地页面，测试冷启动前的标签列表、首个后台标签、既有空白页保留、连续三次打开同一份配置、快捷操作、不同会话并行、交接、关闭确认和资料目录保留。首次启用有界面 Edge 后，另行检查原生下载面板。
+7. 如需验证浏览器实际行为，向下列命令提供本机 Chromium 可执行文件的绝对路径。它使用隔离的临时目录与本地页面，测试冷启动前的标签列表、启动后空闲 12 秒时的页面和会话、首个后台标签、既有空白页保留、连续三次打开同一份配置、快捷操作、不同会话并行、交接、关闭确认和资料目录保留。脚本默认以无界面模式运行。加上 `-HeadedBrowser` 会启动可见的浏览器窗口，适合在独立测试桌面上运行。Edge 原生下载面板需要另行核验。
 
    ```powershell
    .\scripts\test-customizations.ps1 -Project agent-browser -Executable (Resolve-Path '.\bin\agent-browser.exe').Path -BrowserPath $browserPath
+   ```
+
+8. 在可用的 Windows 图形会话中，加上 `-DesktopWindow` 启动临时离屏表单。脚本只操作本次创建且进程 ID、窗口标题均匹配的窗口，还会核对最小化窗口在严格模式下保持原状、普通模式下还原并只点击一次，结束时回收该进程。
+
+   ```powershell
+   .\scripts\test-customizations.ps1 -Project agent-desktop -Executable (Resolve-Path '.\bin\agent-desktop.exe').Path -DesktopWindow
    ```
 
 | 检查项目 | 主要位置 | 实际验证 |

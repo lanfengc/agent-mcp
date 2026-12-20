@@ -93,7 +93,7 @@ impl InputOps for WindowsAdapter {
         policy: InteractionPolicy,
         lease: &InteractionLease,
     ) -> Result<OperationReport, AdapterError> {
-        crate::actions::window_click::click_window(window_id, event, policy, lease.deadline())
+        crate::actions::window_click::click_window(window_id, event, policy, lease)
     }
 
     fn mouse_event(

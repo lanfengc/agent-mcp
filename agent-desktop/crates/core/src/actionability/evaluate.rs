@@ -174,7 +174,8 @@ fn build_report_with_focus(
     let requirements = ActionabilityRequirements::for_action(&request.action);
     let mut pointer_delivery =
         requirements.pointer_delivery(&request.action, &evidence.available_actions, request.policy);
-    let semantic_without_bounds = matches!(pointer_delivery, super::PointerDelivery::Physical)
+    let semantic_without_bounds = !request.physical_pointer_only()
+        && matches!(pointer_delivery, super::PointerDelivery::Physical)
         && evidence.bounds.is_none()
         && crate::actions::capability::supports_direct_semantic_pointer_delivery(
             &request.action,

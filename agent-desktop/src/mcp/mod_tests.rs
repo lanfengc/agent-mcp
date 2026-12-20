@@ -2,7 +2,8 @@ use super::*;
 
 fn server() -> Server {
     Server {
-        tools: catalog::tools(),
+        tools: profile::tools(false),
+        core: false,
         globals: Vec::new(),
         session: bound_session::BoundSession::new(false),
         calls: calls::Calls::default(),
@@ -51,7 +52,7 @@ fn modern_tools_list_is_cacheable_and_complete() {
     assert_eq!(result["cacheScope"], "public");
     assert_eq!(
         result["tools"].as_array().unwrap().len(),
-        catalog::tools().len()
+        catalog::tools().len() + 2
     );
 }
 
@@ -69,11 +70,12 @@ fn unknown_tools_are_protocol_errors() {
 
 #[test]
 fn instructions_name_only_tools_that_exist() {
-    let names = catalog::tools()
+    let names = profile::tools(false)
         .into_iter()
         .map(|tool| tool.name)
         .collect::<Vec<_>>();
-    let mentioned = INSTRUCTIONS
+    let guide = instructions(false);
+    let mentioned = guide
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .filter(|word| word.starts_with("desktop_"))
         .collect::<Vec<_>>();

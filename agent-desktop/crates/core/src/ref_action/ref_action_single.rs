@@ -38,11 +38,14 @@ pub(crate) fn execute_single_shot(
             None => {}
         }
     }
-    crate::ref_action::dispatch_resolved_landing(
-        RefActionContext::new(context, deadline),
-        request,
-        lease,
-        resolved,
-    )
-    .map_err(into_adapter_error)
+    let target = RefActionContext::new(context, deadline);
+    let result =
+        crate::ref_action::dispatch_resolved_landing(target, request.clone(), lease, resolved)
+            .map_err(into_adapter_error);
+    match result {
+        Err(error) if super::ref_action_foreground::can_retry(context, &request, &error) => {
+            super::ref_action_foreground::retry(target, request, lease)
+        }
+        result => result,
+    }
 }

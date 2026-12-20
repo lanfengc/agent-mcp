@@ -24,7 +24,7 @@ mod imp {
     use crate::actions::disclosure::disclosure_steps;
     use crate::actions::focus::focus_element;
     use crate::actions::physical_click::{
-        double_click_steps, right_click_steps, triple_click_steps,
+        ClickSpec, double_click_steps, physical_click_steps, right_click_steps, triple_click_steps,
     };
     use crate::actions::physical_keyboard::{
         press_key_element_steps, press_key_global, type_text_steps,
@@ -50,7 +50,8 @@ mod imp {
         let element = uia_element(handle)?;
         deadline.ensure_remaining()?;
         corroborate_verified_process(element)?;
-        if crate::system::background::background_only()? {
+        let strict = crate::system::background::background_only()?;
+        if strict {
             let walker = crate::tree::automation::automation_client()?
                 .get_raw_view_walker()
                 .map_err(|_| {
@@ -60,8 +61,35 @@ mod imp {
             let root = element_root_hwnd(element, &walker, deadline)
                 .map_err(|_| AdapterError::timeout("Window ancestry read expired").unsent())?;
             crate::system::background::ensure_available(root.unwrap_or_default() as _)?;
+            if request.policy.allow_focus_steal || request.policy.allow_cursor_move {
+                return Err(AdapterError::new(
+                    ErrorCode::PolicyDenied,
+                    "Strict background mode forbids foreground input",
+                )
+                .unsent());
+            }
+        }
+        if request.physical_pointer_only() && request.verified_point().is_none() {
+            return Err(AdapterError::new(
+                ErrorCode::ActionFailed,
+                "Physical fallback requires a point verified to reach the target control",
+            )
+            .unsent());
         }
         match &request.action {
+            Action::Click if request.physical_pointer_only() => {
+                let steps = physical_click_steps(
+                    element,
+                    ClickSpec {
+                        button: agent_desktop_core::MouseButton::Left,
+                        count: 1,
+                    },
+                    request.policy,
+                    deadline,
+                    request.verified_point(),
+                )?;
+                Ok(ActionResult::from_execution(&request.action, steps))
+            }
             Action::Click => {
                 let steps = click_steps(element, request.policy, deadline)?;
                 Ok(ActionResult::from_execution(&request.action, steps))
@@ -69,6 +97,13 @@ mod imp {
             Action::SetFocus => focus_element(element, &request, deadline),
             Action::ScrollTo => execute_scroll_to(handle, request.policy, lease),
             Action::TypeText(text) => {
+                if request.policy.is_headed()
+                    && !crate::actions::focus::keyboard_focus_ready(element)?
+                {
+                    crate::input::keyboard::preflight_text(text, deadline)?;
+                    crate::actions::physical_target::ensure_elevation_allows(element)?;
+                    focus_element(element, &request, deadline)?;
+                }
                 let execution =
                     type_text_steps(element, text, request.policy, request.typing_mode, deadline)?;
                 let result = ActionResult::from_execution(&request.action, execution.steps);

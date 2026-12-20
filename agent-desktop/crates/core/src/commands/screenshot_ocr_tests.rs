@@ -1,6 +1,23 @@
-use super::{ScreenshotArgs, execute, find_match};
+use super::{ScreenshotArgs, capture_fields, execute, find_match};
 use crate::adapter::{ActionOps, InputOps, ObservationOps, ScreenshotTarget, SystemOps};
 use crate::{AdapterError, Deadline, ImageBuffer, ImageFormat, OcrLine, OcrResult, OcrWord, Rect};
+
+#[test]
+fn capture_quality_and_backend_survive_response_serialization() {
+    let mut capture = crate::ScreenshotCapture::from(ImageBuffer {
+        data: vec![1, 2, 3],
+        format: ImageFormat::Png,
+        width: 40,
+        height: 10,
+        scale_factor: 1.0,
+    });
+    capture.backend = Some("wgc");
+    capture.blank_suspected = Some(true);
+    let fields = capture_fields(None, &capture, &RecognizingAdapter).expect("capture fields");
+    assert_eq!(fields["capture_backend"], "wgc");
+    assert_eq!(fields["blank_suspected"], true);
+    assert_eq!(fields["width"], 40);
+}
 
 struct RecognizingAdapter;
 

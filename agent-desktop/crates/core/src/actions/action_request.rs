@@ -16,6 +16,8 @@ pub struct ActionRequest {
     pub(crate) expected_process: Option<crate::ProcessIdentity>,
     #[serde(skip)]
     pub typing_mode: TypingMode,
+    #[serde(skip)]
+    pub(crate) physical_pointer_only: bool,
 }
 
 impl ActionRequest {
@@ -32,6 +34,7 @@ impl ActionRequest {
             verified_point: None,
             expected_process: None,
             typing_mode: TypingMode::default(),
+            physical_pointer_only: false,
         }
     }
 
@@ -43,6 +46,7 @@ impl ActionRequest {
             verified_point: None,
             expected_process: None,
             typing_mode: TypingMode::default(),
+            physical_pointer_only: false,
         }
     }
 
@@ -54,6 +58,7 @@ impl ActionRequest {
             verified_point: None,
             expected_process: None,
             typing_mode: TypingMode::default(),
+            physical_pointer_only: false,
         }
     }
 
@@ -83,6 +88,10 @@ impl ActionRequest {
 
     pub fn expected_process(&self) -> Option<&crate::ProcessIdentity> {
         self.expected_process.as_ref()
+    }
+
+    pub fn physical_pointer_only(&self) -> bool {
+        self.physical_pointer_only
     }
 }
 

@@ -94,6 +94,7 @@ impl Running {
             (Key::AllowFileAccess, "AGENT_BROWSER_ALLOW_FILE_ACCESS"),
             (Key::IgnoreHttpsErrors, "AGENT_BROWSER_IGNORE_HTTPS_ERRORS"),
             (Key::Webgpu, "AGENT_BROWSER_WEBGPU"),
+            (Key::SmoothScrolling, "AGENT_BROWSER_SMOOTH_SCROLLING"),
             (Key::Debug, "AGENT_BROWSER_DEBUG"),
         ];
         for (key, name) in flags {

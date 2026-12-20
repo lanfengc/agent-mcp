@@ -36,7 +36,11 @@ impl SafetyPolicy {
     }
 
     pub(crate) fn check(&self, cmd: &Commands) -> Result<(), AppError> {
-        self.check_command(cmd.name(), changes_state(cmd))
+        self.check_command(cmd.name(), changes_state(cmd))?;
+        if matches!(cmd, Commands::Snapshot(args) if args.may_capture()) {
+            self.check_command("screenshot", false)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn admit(&self, cmd: &Commands, headed: bool) -> Result<(), AppError> {

@@ -85,7 +85,10 @@ pub(crate) fn execute_poll_loop(
                         request.headed_focus().is_some() && failed_check(&error, "receives_events");
                     let scroll_can_help = should_scroll_after_preflight(request, &error)
                         && !failed_check(&error, "enabled");
-                    if !focus_pending && !scroll_can_help {
+                    if !focus_pending
+                        && !scroll_can_help
+                        && !super::ref_action_foreground::can_retry(context, request, &error)
+                    {
                         if let Some(refusal) =
                             inactive_app_refusal(context, request, &error, deadline)
                         {

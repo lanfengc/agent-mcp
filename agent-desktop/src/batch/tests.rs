@@ -137,6 +137,7 @@ fn stop_on_error_halts_after_first_failure() {
         ])
         .to_string(),
         stop_on_error: true,
+        target_window: None,
         timeout_ms: 60_000,
     };
 

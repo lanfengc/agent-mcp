@@ -55,7 +55,11 @@ fn tool_result(tool: &Tool, stdout: &[u8], stderr: &[u8], status: &str, succeede
             "isError": !succeeded,
         }),
         Output::Envelope => match serde_json::from_slice::<Value>(stdout) {
+            Ok(envelope) if tool.name == "desktop_act" => {
+                envelope_result(super::act::result(envelope))
+            }
             Ok(envelope) => envelope_result(envelope),
+            Err(_) if tool.name == "desktop_act" => envelope_result(super::act::missing_result()),
             Err(_) => error_result(&format!(
                 "agent-desktop {} exited with {status} and no JSON envelope: {}",
                 tool.path.join(" "),

@@ -17,6 +17,7 @@ use crate::{
     },
 };
 
+pub(crate) mod act_scope;
 mod bounded_json;
 mod execution;
 pub(crate) mod preparation;

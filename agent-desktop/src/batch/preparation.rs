@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::cli::Commands;
 
 pub(super) const MAX_BATCH_JSON_BYTES: usize = 1024 * 1024;
-pub(super) const MAX_BATCH_ENTRIES: usize = 64;
+pub(crate) const MAX_BATCH_ENTRIES: usize = 64;
 
 pub(super) struct PreparedCommand {
     pub name: String,
@@ -51,7 +51,7 @@ pub(super) fn prepare(
     permission_report: &PermissionReport,
     context: &CommandContext,
 ) -> Result<Vec<PreparedCommand>, AppError> {
-    let parsed = parse_entries(input)?;
+    let parsed = parse_for_context(input, Some(context))?;
     for (index, name, command, _) in &parsed {
         crate::command_policy::preflight(command, permission_report)
             .map_err(|error| located_error(*index, name, error))?;
@@ -74,6 +74,28 @@ pub(super) fn prepare(
 }
 
 fn parse_entries(input: &str) -> Result<Vec<ParsedEntry>, AppError> {
+    parse_for_context(input, None)
+}
+
+fn parse_for_context(
+    input: &str,
+    context: Option<&CommandContext>,
+) -> Result<Vec<ParsedEntry>, AppError> {
+    let items = parse_items(input)?;
+    let mut parsed = Vec::with_capacity(items.len());
+    for (index, mut item) in items.into_iter().enumerate() {
+        if let Some(context) = context
+            && let Some(window_id) = context.target_window()
+        {
+            super::act_scope::bind_and_check_ref(&mut item, window_id, context)
+                .map_err(|error| located_error(index, &item.command, error))?;
+        }
+        parsed.push(parse_entry(index, item)?);
+    }
+    Ok(parsed)
+}
+
+pub(super) fn parse_items(input: &str) -> Result<Vec<BatchCommand>, AppError> {
     if input.len() > MAX_BATCH_JSON_BYTES {
         return Err(limit_error(
             "Batch JSON exceeds the input limit",
@@ -87,11 +109,7 @@ fn parse_entries(input: &str) -> Result<Vec<ParsedEntry>, AppError> {
             json!({ "actual_entries": items.len(), "max_entries": MAX_BATCH_ENTRIES }),
         ));
     }
-    let mut parsed = Vec::with_capacity(items.len());
-    for (index, item) in items.into_iter().enumerate() {
-        parsed.push(parse_entry(index, item)?);
-    }
-    Ok(parsed)
+    Ok(items)
 }
 
 fn parse_entry(index: usize, item: BatchCommand) -> Result<ParsedEntry, AppError> {
@@ -107,7 +125,7 @@ fn parse_entry(index: usize, item: BatchCommand) -> Result<ParsedEntry, AppError
     Ok((index, name, command, session))
 }
 
-fn located_error(index: usize, command: &str, error: AppError) -> AppError {
+pub(super) fn located_error(index: usize, command: &str, error: AppError) -> AppError {
     match error {
         AppError::Adapter(mut source) => {
             let cause_details = source.details.take();

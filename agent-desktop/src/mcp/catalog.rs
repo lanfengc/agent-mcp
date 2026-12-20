@@ -23,6 +23,7 @@ pub(crate) enum Output {
 }
 
 /// One leaf CLI command exposed as an MCP tool.
+#[derive(Clone)]
 pub(crate) struct Tool {
     pub name: String,
     pub path: Vec<String>,
@@ -85,6 +86,11 @@ fn output_for(path: &[String]) -> Output {
 impl Tool {
     /// The MCP `Tool` object advertised by `tools/list`.
     pub(crate) fn definition(&self) -> Value {
+        match self.name.as_str() {
+            "desktop_act" => return super::act::definition(),
+            "desktop_observe" => return super::observe::definition(),
+            _ => {}
+        }
         let exposed = self.args().collect::<Vec<_>>();
         let mut properties = Map::new();
         let mut required = Vec::new();
@@ -116,6 +122,11 @@ impl Tool {
 
     /// Builds the CLI arguments, after the binary name, that run this command with `arguments`; a null value counts as omitted.
     pub(crate) fn argv(&self, arguments: &Map<String, Value>) -> Result<Vec<String>, String> {
+        match self.name.as_str() {
+            "desktop_act" => return super::act::argv(arguments),
+            "desktop_observe" => return super::observe::argv(arguments),
+            _ => {}
+        }
         let mut argv = self.path.clone();
         let has_last_positional = self.args().any(Arg::is_last_set);
         let mut positionals = Vec::new();

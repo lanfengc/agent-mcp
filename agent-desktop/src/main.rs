@@ -82,7 +82,13 @@ fn run() -> ExitCode {
         Err(error) => return finish(cmd_name, Err(error)),
     };
     let started = std::time::Instant::now();
-    if let Err(error) = safety.admit(&cmd, cli.interaction.headed) {
+    let admitted = (|| {
+        if let Commands::Batch(args) = &mut cmd {
+            batch::act_scope::normalize_target(args)?;
+        }
+        safety.admit(&cmd, cli.interaction.headed)
+    })();
+    if let Err(error) = admitted {
         let refused = Err(error);
         safety.audit(cmd_name, &refused, started.elapsed());
         return finish(cmd_name, refused);

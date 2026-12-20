@@ -6,7 +6,9 @@ param(
 
     [Parameter(Mandatory = $true)]
     [string]$Executable,
-    [string]$BrowserPath
+    [string]$BrowserPath,
+    [switch]$HeadedBrowser,
+    [switch]$DesktopWindow
 )
 
 $ErrorActionPreference = 'Stop'
@@ -157,7 +159,7 @@ function Invoke-BrowserCommand {
 }
 
 function Invoke-McpRequest {
-    param([string]$Method, [hashtable]$Params)
+    param([string]$Method, [hashtable]$Params, [switch]$DesktopCore)
     $initialize = @{
         jsonrpc = '2.0'; id = 1; method = 'initialize'
         params = @{
@@ -172,6 +174,7 @@ function Invoke-McpRequest {
     }
     $serverArgs = @('mcp')
     if ($Project -eq 'agent-browser') { $serverArgs += @('--tools', 'core,tabs') }
+    elseif ($DesktopCore) { $serverArgs += @('--tools', 'core') }
     $run = Invoke-IsolatedProcess -Arguments $serverArgs -Stdin (($lines -join [char]10) + [char]10)
     Assert-Smoke ($run.ExitCode -eq 0) 'MCP server exits successfully on stdin EOF'
     $replies = @($run.Stdout -split '\r?\n' | Where-Object { $_ } | ForEach-Object {
@@ -193,7 +196,9 @@ function Invoke-WorkspaceTool {
         Assert-Smoke ($result.isError -eq $true -and $response.success -eq $false) "MCP $Name returns a failure"
     }
     else {
-        Assert-Smoke ($result.isError -eq $false -and $response.success -eq $true) "MCP $Name succeeds"
+        if ($result.isError -or $response.success -ne $true) {
+            throw "MCP $Name failed. $($result.content[0].text)"
+        }
     }
     $response
 }
@@ -206,6 +211,21 @@ function Assert-NoDaemonStarted {
 }
 
 function Test-DesktopCustomization {
+    Assert-Help 'snapshot' @('--observe', '--window-id')
+    Assert-Help 'batch' @('--target-window', '--stop-on-error')
+    $full = Invoke-McpRequest 'tools/list' @{}
+    $core = Invoke-McpRequest 'tools/list' @{} -DesktopCore
+    $names = @($core.tools.name)
+    foreach ($tool in @('desktop_list_windows', 'desktop_observe', 'desktop_act', 'desktop_wait', 'desktop_restore', 'desktop_skills_get')) {
+        Assert-Smoke ($names -contains $tool -and $full.tools.name -contains $tool) "both desktop profiles expose $tool"
+    }
+    Assert-Smoke ($names.Count -eq 6 -and $full.tools.name -contains 'desktop_batch') 'core stays small and all keeps batch'
+    $invalid = @{window_id = 'w-1'; steps = @(
+        @{command='press';args=@{combo='enter'}},
+        @{command='press';args=@{window_id='w-2';combo='enter'}}
+    )}
+    $rejected = Invoke-McpRequest 'tools/call' @{name='desktop_act';arguments=$invalid} -DesktopCore
+    Assert-Smoke ($rejected.isError -and $rejected.content[0].text -match 'different window') 'scoped actions reject cross-window steps before dispatch'
     Assert-Help 'press' @('--text', '--receiver-hwnd', '--background', '--window-id')
     Assert-Help 'mouse-click' @('--xy', '--window-xy', '--client', '--capture-id', '--background', '--restore-minimized', '--cursor-fallback', '--semantic')
     Assert-Help 'mouse-move' @('--window-id', '--capture-id', '--client')
@@ -235,10 +255,85 @@ function Test-DesktopCustomization {
         $failure.details.batch_index -eq 1 -and $failure.disposition.delivery -eq 'not_delivered') 'strict mode admits an explicit restore and requires a pinned text receiver'
 }
 
+function Test-DesktopWindow {
+    $fixture = Join-Path $PSScriptRoot 'fixtures\desktop-window.ps1'
+    $process = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @(
+        '-NoProfile', '-NonInteractive', '-STA', '-File', ('"' + $fixture + '"'), ('"' + $scratch + '"')
+    ) -RedirectStandardError (Join-Path $scratch 'fixture.log')
+    try {
+        $ready = Join-Path $scratch 'ready'
+        $deadline = [DateTime]::UtcNow.AddSeconds(60)
+        while (!(Test-Path -LiteralPath $ready) -and !$process.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 100
+        }
+        Assert-Smoke (Test-Path -LiteralPath $ready) 'off-screen window starts'
+        $list = Invoke-McpRequest 'tools/call' @{name='desktop_list_windows'; arguments=@{}} -DesktopCore
+        $matchesById = @($list.structuredContent.data | Where-Object {
+            $_.pid -eq $process.Id -and $_.title -eq "agent-mcp-$($process.Id)"
+        })
+        Assert-Smoke ($matchesById.Count -eq 1 -and !$matchesById[0].is_focused) 'unique background fixture'
+        $window = $matchesById[0].id
+        $request = @{name='desktop_observe'; arguments=@{window_id=$window}}
+        $read = Invoke-McpRequest 'tools/call' $request -DesktopCore
+        $data = $read.structuredContent.data
+        Assert-Smoke ($data.source -eq 'tree' -and $data.window.id -eq $window) 'auto reads the exact window'
+        $field = @($data.tree.children | Where-Object { $_.name -eq 'Draft' })
+        $button = @($data.tree.children | Where-Object { $_.name -eq 'Save' })
+        Assert-Smoke ($field.Count -eq 1 -and $button.Count -eq 1) 'form controls have unique targets'
+        $steps = @(
+            @{command='set-value'; args=@{ref_id=$field[0].ref_id; value=$runId}},
+            @{command='wait'; args=@{element=$field[0].ref_id; predicate='value'; value=$runId; timeout=3000}},
+            @{command='click'; args=@{ref_id=$button[0].ref_id}},
+            @{command='wait'; args=@{text='Saved locally'; timeout=3000}}
+        )
+        $plan = @{name='desktop_act'; arguments=@{window_id=$window; steps=$steps}}
+        $reply = Invoke-McpRequest 'tools/call' $plan -DesktopCore
+        if ($reply.isError) { throw "Fixture plan failed. $($reply.content[0].text)" }
+        $summary = $reply.structuredContent.data.summary
+        Assert-Smoke ($summary.satisfied_waits -eq 2 -and $summary.successful_steps -eq 4) 'waits prove their own conditions'
+        Assert-Smoke ([IO.File]::ReadAllText((Join-Path $scratch 'saved')) -ceq $runId) 'the fixture saved the supplied text'
+        $request.arguments.mode = 'image'
+        $picture = Invoke-McpRequest 'tools/call' $request -DesktopCore
+        $capture = $picture.structuredContent.data
+        Assert-Smoke ($capture.capture_id -and $capture.window.id -eq $window -and $capture.capture_backend -and
+            $picture.content[1].type -eq 'image' -and !$capture.data) 'MCP image and matching capture metadata'
+        $count = Join-Path $scratch 'count'
+        $minimized = Join-Path $scratch 'minimized'
+        [IO.File]::WriteAllText((Join-Path $scratch 'minimize'), 'once')
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        while (!(Test-Path -LiteralPath $minimized) -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 50
+        }
+        Assert-Smoke (Test-Path -LiteralPath $minimized) 'fixture accepted minimization'
+        $click = @('mouse-click', '--window-id', $window, '--xy', '60,120', '--client')
+        $blocked = Invoke-IsolatedProcess -Arguments $click
+        $refusal = Convert-SmokeJson $blocked.Stdout 'strict minimized click'
+        $list = Invoke-McpRequest 'tools/call' @{name='desktop_list_windows'; arguments=@{}} -DesktopCore
+        $same = @($list.structuredContent.data | Where-Object { $_.id -eq $window -and $_.pid -eq $process.Id })
+        Assert-Smoke ($same.Count -eq 1 -and $same[0].minimized -and !$refusal.ok -and
+            $refusal.error.disposition.delivery -eq 'not_delivered' -and
+            [IO.File]::ReadAllText($count) -eq '1') 'strict input leaves the window minimized and delivers nothing'
+        $childEnvironment.Remove('AGENT_DESKTOP_BACKGROUND_ONLY')
+        $again = @{name='desktop_act'; arguments=@{window_id=$window; steps=@($steps[2])}}
+        $reply = Invoke-McpRequest 'tools/call' $again -DesktopCore
+        if ($reply.isError) { throw "Ordinary minimized click failed. $($reply.content[0].text)" }
+        $list = Invoke-McpRequest 'tools/call' @{name='desktop_list_windows'; arguments=@{}} -DesktopCore
+        $same = @($list.structuredContent.data | Where-Object { $_.id -eq $window -and $_.pid -eq $process.Id })
+        Assert-Smoke ($same.Count -eq 1 -and $same[0].minimized -eq $false -and
+            [IO.File]::ReadAllText($count) -eq '2') 'ordinary input restores the same window and clicks exactly once'
+        Assert-Smoke (!(Test-Path -LiteralPath (Join-Path $scratch 'activated'))) 'the fixture never took focus'
+    }
+    finally {
+        [IO.File]::WriteAllText((Join-Path $scratch 'stop'), 'close')
+        if (!$process.WaitForExit(10000)) { $process.Kill(); $process.WaitForExit() }
+        $process.Dispose()
+    }
+}
+
 function Test-LocalWorkflows {
     $childEnvironment.AGENT_BROWSER_EXECUTABLE_PATH = (Get-Item -LiteralPath $BrowserPath).FullName
     $childEnvironment.AGENT_BROWSER_IDLE_TIMEOUT_MS = '60000'
-    $childEnvironment.AGENT_BROWSER_HEADED = 'false'
+    $childEnvironment.AGENT_BROWSER_HEADED = if ($HeadedBrowser) { 'true' } else { 'false' }
     $childEnvironment.Remove('AGENT_BROWSER_EPHEMERAL_PROFILE')
     $first = 'check--one'
     $other = 'check-two'
@@ -263,10 +358,18 @@ function Test-LocalWorkflows {
         $payload = ConvertTo-Json -Compress -InputObject @('eval', $setup)
         $before = Invoke-BrowserCommand @('--session', $first, 'fast-act', '--full') -Stdin $payload
         Assert-Smoke ($before.data.observation.snapshot.tree -match 'Check') 'interactive snapshot contains a test button'
+        # Windows shell integration runs after startup. A relaunched browser can
+        # answer commands successfully while losing the original page.
+        Start-Sleep -Seconds 12
+        $live = Invoke-BrowserCommand @('--session', $first, 'get', 'title')
+        Assert-Smoke ($live.data.lifecycle.launched -eq $false -and $live.data.lifecycle.reused -eq $true -and
+            $live.data.title -ceq 'First') 'the same browser and page survive delayed startup tasks'
         $click = Invoke-WorkspaceTool 'agent_browser_fast_act' @{session=$first;command=@('click', '#check');full=$true}
         Assert-Smoke ($click.data.observation.snapshot.tree -match 'Verified') 'one click returns the updated page'
         $delta = Invoke-WorkspaceTool 'agent_browser_fast_observe' @{session=$first}
         Assert-Smoke ($delta.data.snapshot.kind -eq 'unchanged') 'unchanged snapshot omits the full tree'
+        $observed = Invoke-BrowserCommand @('--session', $first, '--observe', 'click', 'button')
+        Assert-Smoke ($observed.data.observation -and !$observed.data.observation.error -and !$observed.data.observation.skipped) 'upstream observation works after local fast-act'
         $plan = @{ jobs = @(
             @{session=$first; steps=@(
                 @{command=@('get','title')},
@@ -339,10 +442,14 @@ function Test-BrowserCustomization {
     $tools = @()
     $params = @{}
     $hasBackgroundTab = $false
+    $hasObserve = $false
     for ($page = 0; $page -lt 8; $page++) {
         $result = Invoke-McpRequest -Method 'tools/list' -Params $params
         $tools += @($result.tools | ForEach-Object { $_.name })
         foreach ($tool in $result.tools) {
+            if ($tool.name -eq 'agent_browser_click') {
+                $hasObserve = $tool.inputSchema.properties.observe.type -eq 'boolean'
+            }
             if ($tool.name -eq 'agent_browser_tab_new') {
                 $hasBackgroundTab = $tool.inputSchema.properties.background.type -eq 'boolean'
             }
@@ -361,6 +468,7 @@ function Test-BrowserCustomization {
     }
 
     Assert-Smoke $hasBackgroundTab 'MCP supports background tab creation'
+    Assert-Smoke $hasObserve 'MCP exposes upstream post-action observation'
     $session = 'smoke-workspace'
     $sessionArg = @{ session = $session }
     $registered = Invoke-BrowserCommand @('--session', $session, 'workspace', 'create')
@@ -401,8 +509,10 @@ try {
         PATH = (Join-Path $windows 'System32') + ';' + $windows
         HOME = Join-Path $scratch 'home'
         USERPROFILE = Join-Path $scratch 'home'
-        APPDATA = Join-Path $scratch 'appdata'
-        LOCALAPPDATA = Join-Path $scratch 'local'
+        # SHGetFolderPath also resolves these from USERPROFILE. Unrelated
+        # scratch paths cause delayed taskbar shortcut migration to fail.
+        APPDATA = Join-Path $scratch 'home\AppData\Roaming'
+        LOCALAPPDATA = Join-Path $scratch 'home\AppData\Local'
         TEMP = Join-Path $scratch 'temp'
         TMP = Join-Path $scratch 'temp'
         NO_COLOR = '1'
@@ -427,6 +537,7 @@ try {
     Assert-Smoke ($actual.ExitCode -eq 0 -and $actual.Stdout.Trim() -eq $expectedVersion) "version equals $expectedVersion"
     if ($Project -eq 'agent-desktop') {
         Test-DesktopCustomization
+        if ($DesktopWindow) { Test-DesktopWindow }
     }
     else {
         Test-BrowserCustomization

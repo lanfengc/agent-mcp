@@ -29,6 +29,7 @@ pub(crate) fn policy_for(cmd: &Commands) -> PermissionNeed {
         Commands::ClipboardGet(_) | Commands::ClipboardSet(_) | Commands::ClipboardClear => None,
         Commands::Batch(_) => None,
 
+        Commands::Snapshot(args) if args.may_capture() => AccessibilityAndScreenRecording,
         Commands::Snapshot(_)
         | Commands::Find(_)
         | Commands::ListSurfaces(_)
@@ -180,6 +181,21 @@ pub(crate) fn validate_args(cmd: &Commands) -> Result<(), AppError> {
             args.resolved_point()?;
         }
         Commands::Snapshot(args) => {
+            if args.observe.is_some()
+                && (args
+                    .scope
+                    .window_id
+                    .as_deref()
+                    .is_none_or(|id| id.trim().is_empty())
+                    || args.root.is_some()
+                    || args.tree.skeleton
+                    || args.tree.interactive_only
+                    || args.surface != crate::cli_args::Surface::Window)
+            {
+                return Err(AppError::invalid_input(
+                    "--observe requires --window-id without a root, skeleton, interactive filter or other surface",
+                ));
+            }
             if let Some(root) = &args.root {
                 if args.surface != crate::cli_args::Surface::Window {
                     return Err(AppError::invalid_input(

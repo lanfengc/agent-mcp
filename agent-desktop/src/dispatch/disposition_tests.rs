@@ -200,6 +200,7 @@ fn batch_entries_settle_their_failures_by_their_own_command() {
         BatchArgs {
             commands_json: commands.to_string(),
             stop_on_error: false,
+            target_window: None,
             timeout_ms: 60_000,
         },
         &FailingAdapter(AdapterError::timeout("stalled")),

@@ -9,8 +9,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::system::background::{background_only, ensure_available};
+use crate::system::window::window_input;
 use crate::system::window::window_ops::{parse_handle, window_id};
-use crate::system::window::window_resolve::resolve_background_window;
 
 const MAPVK_VK_TO_VSC_EX: u32 = 4;
 
@@ -21,7 +21,7 @@ pub(crate) fn press_for_window_background(
     deadline: Deadline,
 ) -> Result<ActionResult, AdapterError> {
     let key = supported_key(&combo.key, combo.modifiers.is_empty())?;
-    let verified = resolve_background_window(window, deadline)?;
+    let verified = window_input::prepare(window, deadline)?;
     let parent = parse_handle(&verified.id);
     let strict = background_only()?;
     let receiver = keyboard_receiver(parent, receiver_id, strict)?;
@@ -80,7 +80,7 @@ pub(crate) fn type_for_window_background(
         .with_suggestion("Pass --receiver-hwnd from a fresh observation of the intended control.")
         .with_disposition(DeliverySemantics::not_delivered()));
     }
-    let verified = resolve_background_window(window, deadline)?;
+    let verified = window_input::prepare(window, deadline)?;
     let parent = parse_handle(&verified.id);
     let receiver = keyboard_receiver(parent, receiver_id, true)?;
     let pinned = strict

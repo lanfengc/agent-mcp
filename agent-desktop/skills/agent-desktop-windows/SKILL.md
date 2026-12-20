@@ -30,9 +30,9 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
 
 - `resize-window --width` and `--height` are physical pixels, the same space as the window frame; a verified report names `details.units: "px"`.
 - A covered window can be driven headless. A snapshot of a minimized window marks every element `offscreen`, so restore it before using ref actions. In ordinary mode, restoring a minimized window requires `--headed`. Restoring a maximized window stays headless. See [Background-only mode](#background-only-mode) for an explicit restore by window ID.
-- `mouse-click --window-id <id> --window-xy X,Y` is headless: the live window frame places the point, the element under it must belong to that process and top-level window, and it takes the same click as `click <ref>`; a click that would show a menu or open a dialog is refused with `POLICY_DENIED` without `--headed`. It never raises the window or moves the pointer. Side-specific modifiers such as `lwin`, `rwin`, `lsuper`, `lalt`, `ralt`, `lctrl` and `rshift` name one physical key.
+- `mouse-click --window-id <id> --window-xy X,Y` uses pixels from the window frame and first tries an accessibility click. Ordinary mode can move the pointer for a verified physical click if the semantic route sent nothing. The tool attempts to return the previous focus and pointer after the action. Side-specific modifiers such as `lwin`, `rwin`, `lsuper`, `lalt`, `ralt`, `lctrl` and `rshift` name one physical key.
 - UIPI (User Interface Privilege Isolation) blocks input into a higher-integrity process. Ask the user to run the CLI at the target's integrity level when needed; a working observation does not establish input permission.
-- Headless routes use UIA patterns, legacy accessibility and native control messages; none takes the foreground. `agent-desktop right-click`, `agent-desktop focus`, an expand that opens a popup (combo box, menu), `agent-desktop scroll-to` on an item of a Win32 tree view and physical input need headed mode; a semantic value write may work instead when it matches the user's task. Headless `agent-desktop type` inserts at the caret of a native Edit or RichEdit control, or fills an empty writable `ValuePattern` value, and reads the control back: `delivered_verified` when the text shows and core can predict the result, else `delivered_unverified`. A non-empty field without a native edit, or one that cannot be read, is refused with `POLICY_DENIED`. `type --interval-ms` sends one character per action, so in an empty field without a native edit it writes the first character, then refuses with `delivered_unverified`: use `set-value` there. Never retry a refusal headed. Headed `agent-desktop type` reads the field back after each chunk and stops when the sent text stops showing: it reports `TEXT_DROPPED` with the units it confirmed, so read the field and retype only what is missing. `--interval-ms` keeps its own clock and never reads the field between units.
+- UI Automation, legacy accessibility and native control messages support background input. Ordinary mode restores minimized input targets. `agent-desktop click`, `agent-desktop right-click` and `agent-desktop type` can switch to the foreground if a window ref has no available background route. `agent-desktop focus` on an identified window ref moves focus directly in ordinary mode. Expansions that take the foreground and some `scroll-to` routes still require `--headed`. `type` can read the target back and report `delivered_verified`. If paced physical typing reports `TEXT_DROPPED`, read the field and retype only the missing text. Strict background mode may refuse an input when the control needs physical input. Check the disposition before any retry.
 - A ref must be unique in its window, or inside its nearest unique ancestor (a cell inside its row), at capture and resolution. A root drill cannot make identical twins unique. Choose a distinct control.
 - `press escape --window-id ID` posts Escape to that window in the background.
   `press escape --app NAME` still uses the focused-key route. A focused-key
@@ -69,6 +69,16 @@ Value verification is not application commit: `delivered_verified` with `element
 contradicted the request after delivery, so inspect `post_state` without retrying. Only `slider`, `incrementor`, `scrollbar`,
 and `handle` compare numeric values with tolerance; a `textfield` compares exactly, even if the app reformats it.
 
+## Read a single window
+
+Use `snapshot --window-id W --observe auto --compact` to try UI Automation, then
+Windows OCR on the same window. If OCR finds no text or is unavailable, inspect
+the returned image. Switch to `--observe image` for icons or missing details.
+Use the matching `capture_id` for image pixels. A near-uniform frame can mean
+an empty window or a capture problem. Check `capture_backend` and
+`blank_suspected` before using coordinates. Observation never restores a
+minimized window. Restore it explicitly by ID only when requested.
+
 ## Background-only mode
 
 Set `AGENT_DESKTOP_BACKGROUND_ONLY=1` for the CLI or MCP server to limit input to accessibility actions
@@ -88,7 +98,7 @@ dialog in `error.details.blocking_window_id`. Observe that window before decidin
 
 ## Background window coordinates
 
-Use the same window id for observation, input and verification. For a single left click on a visible control, measure from the top-left of the entire window and use `mouse-click --window-id ID --window-xy X,Y`. A covered point or one with no actionable element fails. Keep `--window-xy` separate from modifiers and the background message options below.
+Use the same window id for observation, input and verification. For a click measured from the top-left of the entire window, use `mouse-click --window-id ID --window-xy X,Y`. Ordinary mode can raise the target briefly if it is covered. The point must belong to the verified window before the physical click. Keep `--window-xy` separate from the background message options below.
 
 For a window message, use `--xy`. When a snapshot
 exposes no actionable ref, run `agent-desktop screenshot --window-id ID --ocr`. Pass the
@@ -147,8 +157,7 @@ A posted click goes to the nested child HWND at the point inside the target wind
 The tool leaves the physical cursor in place. An application can ignore the messages.
 Read the target window again after `delivered_unverified`. Headless MCP screenshots
 leave minimized windows in place and report when a fresh frame is unavailable.
-Outside background-only mode, use `--cursor-fallback` or `--restore-minimized` only for a task
-that permits moving the physical cursor or showing the target window.
+In ordinary mode a minimized target is restored without activation before input. Use client or window-relative coordinates that remain valid after restoration, or get a fresh screenshot for image coordinates. The explicit `--restore-minimized` flag retains temporary restoration for a posted click.
 
 ## Background keys and text
 
@@ -156,9 +165,7 @@ that permits moving the physical cursor or showing the target window.
 The headless default uses this route for bare `return`, `escape`, `tab`, `space`,
 `backspace`, `forwarddelete`, arrow keys, `home`, `end`, `pageup`, `pagedown`,
 and `f1` through `f12`. Add `--background` to request this route explicitly.
-Modifier chords and character keys are refused with `--background`. Without it,
-they retain the focused-key behavior. `--headed` selects the foreground route
-and cannot be combined with background delivery.
+Modifier chords and character keys are refused with `--background`. Ordinary mode can bring the named window forward when delivering those keys and return the previous focus afterward. `--headed` selects the foreground route and cannot be combined with background delivery.
 
 `press --text "A中😀" --window-id ID` posts each UTF-16 unit as `WM_CHAR` to
 the window's identifiable keyboard-focus child. Text accepts 1 to 10,000

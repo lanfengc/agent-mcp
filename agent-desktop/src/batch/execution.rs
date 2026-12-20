@@ -20,7 +20,15 @@ pub(super) fn execute(
 ) -> Result<Value, AppError> {
     let deadline = Deadline::after(args.timeout_ms)
         .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;
-    let batch_context = context.clone().with_inherited_deadline(deadline);
+    let batch_context = if let Some(window_id) = args.target_window {
+        super::act_scope::validate_context(context)?;
+        let window = super::act_scope::pin_window(&window_id, adapter, deadline)?;
+        context.clone().with_target_window(window)
+    } else {
+        context.clone()
+    }
+    .with_inherited_deadline(deadline);
+    let stop_on_error = args.stop_on_error || batch_context.target_window().is_some();
     let mut commands = prepare(&args.commands_json, permission_report, &batch_context)?;
     let total = commands.len();
     let mut results = Vec::with_capacity(total);
@@ -51,11 +59,21 @@ pub(super) fn execute(
                 &mut results_bytes,
                 not_started_entry(index, &commands[index].name, "session_ended", error),
             );
-            if args.stop_on_error {
+            if stop_on_error {
                 stopped = Some(json!({ "reason": "stop_on_error", "index": index }));
                 break;
             }
             continue;
+        }
+
+        if let Err(error) = super::act_scope::revalidate_window(&batch_context, adapter, deadline) {
+            push_small_entry(
+                &mut results,
+                &mut results_bytes,
+                not_started_entry(index, &commands[index].name, "target_changed", error),
+            );
+            stopped = Some(json!({ "reason": "target_changed", "index": index }));
+            break;
         }
 
         pending_baseline = match commands.get(index + 1).and_then(event_filter) {
@@ -119,7 +137,7 @@ pub(super) fn execute(
             stopped = Some(json!({ "reason": "output_limit", "index": index }));
             break;
         }
-        if failed && args.stop_on_error {
+        if failed && stop_on_error {
             stopped = Some(json!({ "reason": "stop_on_error", "index": index }));
             break;
         }

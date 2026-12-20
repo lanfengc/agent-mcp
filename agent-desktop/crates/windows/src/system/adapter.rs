@@ -9,6 +9,10 @@ use agent_desktop_core::{
     system::process_state::ProcessState,
 };
 
+use crate::system::capture::screenshot as capture;
+use crate::system::key_dispatch_background::{
+    press_for_window_background, type_for_window_background,
+};
 use crate::{adapter::WindowsAdapter, system::escape_popup, system::window::window_front};
 #[cfg(target_os = "windows")]
 #[path = "tcp_listener.rs"]
@@ -46,7 +50,6 @@ impl SystemOps for WindowsAdapter {
         }
     }
 
-    /// Lets Chromium accessibility settle before core retries.
     fn activate_renderer_accessibility(
         &self,
         process: ProcessIdentity,
@@ -125,7 +128,6 @@ impl SystemOps for WindowsAdapter {
         crate::system::app_ops::is_protected_process(identifier)
     }
 
-    /// Launches or attaches through the Windows process inventory.
     fn launch_app(
         &self,
         id: &str,
@@ -212,16 +214,23 @@ impl SystemOps for WindowsAdapter {
     fn list_displays(&self, deadline: Deadline) -> Result<Vec<DisplayInfo>, AdapterError> {
         crate::system::display::list_displays_live(deadline)
     }
-
     #[cfg(target_os = "windows")]
     fn screenshot(
         &self,
         target: ScreenshotTarget,
         deadline: Deadline,
     ) -> Result<ImageBuffer, AdapterError> {
-        crate::system::capture::screenshot::screenshot(target, deadline)
+        capture::screenshot(target, deadline)
     }
-
+    #[cfg(target_os = "windows")]
+    fn capture_screenshot(
+        &self,
+        target: ScreenshotTarget,
+        deadline: Deadline,
+        allow_restore: bool,
+    ) -> Result<agent_desktop_core::ScreenshotCapture, AdapterError> {
+        capture::capture_screenshot(target, deadline, allow_restore)
+    }
     #[cfg(target_os = "windows")]
     fn ocr_image(
         &self,
@@ -231,7 +240,6 @@ impl SystemOps for WindowsAdapter {
     ) -> Result<agent_desktop_core::OcrResult, AdapterError> {
         crate::system::ocr::recognize(image, language, deadline)
     }
-
     #[cfg(target_os = "windows")]
     fn capture_bounds(
         &self,
@@ -239,23 +247,16 @@ impl SystemOps for WindowsAdapter {
         image_width: u32,
         image_height: u32,
     ) -> Result<Option<Rect>, AdapterError> {
-        Ok(crate::system::capture::screenshot::capture_bounds(
-            window,
-            image_width,
-            image_height,
-        ))
+        Ok(capture::capture_bounds(window, image_width, image_height))
     }
-
     #[cfg(target_os = "windows")]
     fn screenshot_window_frame(
         &self,
         window: &WindowInfo,
         deadline: Deadline,
     ) -> Result<ImageBuffer, AdapterError> {
-        crate::system::capture::screenshot::capture_window(window, deadline)
+        capture::capture_window(window, deadline, true).map(|capture| capture.image)
     }
-
-    /// Delivers keys only after core's focus check.
     fn press_key_for_app(
         &self,
         process: ProcessIdentity,
@@ -266,6 +267,16 @@ impl SystemOps for WindowsAdapter {
         crate::system::key_dispatch::press_for_app_impl(process, combo, policy, lease.deadline())
     }
 
+    fn press_key_for_window(
+        &self,
+        window: &WindowInfo,
+        combo: &KeyCombo,
+        _policy: InteractionPolicy,
+        lease: &InteractionLease,
+    ) -> Result<ActionResult, AdapterError> {
+        crate::system::window::window_input::press(window, combo, lease)
+    }
+
     fn press_key_background(
         &self,
         window: &WindowInfo,
@@ -273,12 +284,7 @@ impl SystemOps for WindowsAdapter {
         receiver_id: Option<&str>,
         lease: &InteractionLease,
     ) -> Result<ActionResult, AdapterError> {
-        crate::system::key_dispatch_background::press_for_window_background(
-            window,
-            combo,
-            receiver_id,
-            lease.deadline(),
-        )
+        press_for_window_background(window, combo, receiver_id, lease.deadline())
     }
 
     fn type_text_background(
@@ -288,12 +294,7 @@ impl SystemOps for WindowsAdapter {
         receiver_id: Option<&str>,
         lease: &InteractionLease,
     ) -> Result<ActionResult, AdapterError> {
-        crate::system::key_dispatch_background::type_for_window_background(
-            window,
-            text,
-            receiver_id,
-            lease.deadline(),
-        )
+        type_for_window_background(window, text, receiver_id, lease.deadline())
     }
 
     fn close_transient_surface(
@@ -306,7 +307,6 @@ impl SystemOps for WindowsAdapter {
         escape_popup::close_transient_surface(process, window, policy, lease.deadline())
     }
 
-    /// Identifies dangerous shortcuts that require `--force`.
     fn is_blocked_combo(&self, combo: &KeyCombo) -> bool {
         crate::input::blocked_combo::is_blocked(combo)
     }
@@ -379,7 +379,6 @@ impl SystemOps for WindowsAdapter {
             _lease.deadline(),
         )
     }
-
     fn notification_action(
         &self,
         request: NotificationActionRequest<'_>,

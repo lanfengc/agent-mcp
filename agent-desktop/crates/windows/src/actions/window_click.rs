@@ -1,11 +1,12 @@
-//! A click at a window-relative point delivered through UI Automation
-//! only: no synthetic input, no pointer move, no focus change.
+//! A click at a window-relative point prefers UI Automation. Ordinary mode
+//! may send a physical click after confirming the foreground window and point.
 //! The live window frame places the point, the element under it must belong to
 //! the target window's process and top-level window, and the element or a near
 //! ancestor takes the same click chain as `click <ref>`.
 
 use agent_desktop_core::{
-    AdapterError, Deadline, ErrorCode, InteractionPolicy, MouseEvent, OperationReport, covered,
+    AdapterError, ErrorCode, InteractionLease, InteractionPolicy, MouseEvent, OperationReport,
+    covered,
 };
 
 #[cfg(target_os = "windows")]
@@ -13,9 +14,9 @@ pub(crate) fn click_window(
     window_id: &str,
     event: MouseEvent,
     policy: InteractionPolicy,
-    deadline: Deadline,
+    lease: &InteractionLease,
 ) -> Result<OperationReport, AdapterError> {
-    live::click(window_id, event, policy, deadline)
+    live::click(window_id, event, policy, lease)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -23,7 +24,7 @@ pub(crate) fn click_window(
     _window_id: &str,
     _event: MouseEvent,
     _policy: InteractionPolicy,
-    _deadline: Deadline,
+    _lease: &InteractionLease,
 ) -> Result<OperationReport, AdapterError> {
     Err(AdapterError::not_supported("mouse_click_for_window"))
 }
@@ -79,6 +80,7 @@ fn admit_hit(
 mod live {
     use super::{HitIdentity, admit_hit};
     use crate::actions::click::{click_steps, clickable};
+    use crate::system::window::{window_input, window_ops::parse_handle};
     use crate::tree::automation::automation_client;
     use crate::tree::element::UIAElement;
     use crate::tree::hit_test::corroborate::{
@@ -86,39 +88,81 @@ mod live {
     };
     use crate::tree::walk::walker_source::parent_step;
     use agent_desktop_core::{
-        Action, ActionResult, AdapterError, Deadline, ErrorCode, InteractionPolicy, MouseEvent,
-        OperationReport, OperationTarget, WindowFilter, WindowInfo, find_actionable,
-        nothing_actionable, require_plain_click, to_screen,
+        Action, ActionResult, AdapterError, Deadline, ErrorCode, InteractionLease,
+        InteractionPolicy, MouseEvent, OperationReport, OperationTarget, WindowFilter, WindowInfo,
+        find_actionable, nothing_actionable, require_plain_click, to_screen,
     };
 
     pub(super) fn click(
         window_id: &str,
         event: MouseEvent,
         policy: InteractionPolicy,
-        deadline: Deadline,
+        lease: &InteractionLease,
     ) -> Result<OperationReport, AdapterError> {
-        let (element, target) = locate(window_id, event, deadline).map_err(AdapterError::unsent)?;
-        crate::system::background::check_target(crate::system::window::window_ops::parse_handle(
-            window_id,
-        ))?;
-        let steps = click_steps(&element, policy, deadline)?;
+        let deadline = lease.deadline();
+        let live = live_window(window_id, deadline)?;
+        let window = window_input::prepare(&live, deadline)?;
+        let strict = crate::system::background::background_only()?;
+        let semantic = locate(&window, &event, deadline);
+        if let Ok(element) = semantic {
+            window_input::verify_owner(&window, parse_handle(&window.id))?;
+            crate::system::background::ensure_available(parse_handle(&window.id))?;
+            match click_steps(&element, policy, deadline) {
+                Ok(steps) => {
+                    return Ok(OperationReport::new(
+                        ActionResult::from_execution(&Action::Click, steps),
+                        OperationTarget::for_window(&window)?,
+                    ));
+                }
+                Err(error) if !strict && window_input::needs_physical_click(&error) => {}
+                Err(error) => return Err(error),
+            }
+        } else if let Err(error) = semantic
+            && (strict
+                || !matches!(
+                    error.code,
+                    ErrorCode::ActionFailed | ErrorCode::ActionNotSupported
+                ))
+        {
+            return Err(error.unsent());
+        }
+        physical_click(&window, event, lease)
+    }
+
+    fn physical_click(
+        window: &WindowInfo,
+        event: MouseEvent,
+        lease: &InteractionLease,
+    ) -> Result<OperationReport, AdapterError> {
+        let target = OperationTarget::for_window(window)?;
+        let foreground = window_input::ForegroundInput::acquire(window, lease, true)?;
+        let fresh =
+            crate::system::window::window_resolve::resolve_window_strict(window, lease.deadline())?;
+        let point = to_screen(&window_frame(&fresh)?, &event.point)?;
+        foreground.verify_point(&point)?;
+        crate::input::mouse::synthesize_mouse(MouseEvent { point, ..event }, lease.deadline())?;
         Ok(OperationReport::new(
-            ActionResult::from_execution(&Action::Click, steps),
+            ActionResult::delivered_unverified("mouse-click").with_details(serde_json::json!({
+                "method": "SendInput", "background": false
+            })),
             target,
         ))
     }
 
+    fn window_frame(window: &WindowInfo) -> Result<agent_desktop_core::Rect, AdapterError> {
+        window.bounds.ok_or_else(|| {
+            AdapterError::new(ErrorCode::WindowNotFound, "The window has no live frame").unsent()
+        })
+    }
+
     fn locate(
-        window_id: &str,
-        event: MouseEvent,
+        window: &WindowInfo,
+        event: &MouseEvent,
         deadline: Deadline,
-    ) -> Result<(UIAElement, OperationTarget), AdapterError> {
-        require_plain_click(&event)?;
-        let window = live_window(window_id, deadline)?;
-        let handle = crate::system::window::window_ops::parse_window_id(window_id)?;
-        let frame = window.bounds.ok_or_else(|| {
-            AdapterError::new(ErrorCode::WindowNotFound, "The window has no live frame")
-        })?;
+    ) -> Result<UIAElement, AdapterError> {
+        require_plain_click(event)?;
+        let handle = crate::system::window::window_ops::parse_window_id(&window.id)?;
+        let frame = window_frame(window)?;
         let screen = to_screen(&frame, &event.point)?;
         deadline.ensure_remaining()?;
         let client = automation_client()?;
@@ -151,7 +195,23 @@ mod live {
         )?;
         let element = find_actionable(
             hit,
-            |element| Ok(clickable(element, deadline)),
+            |element| {
+                let root = element_root_hwnd(element, &walker, deadline).map_err(|_| {
+                    AdapterError::new(ErrorCode::Timeout, "Window ancestry read expired").unsent()
+                })?;
+                let identified = admit_hit(
+                    HitIdentity {
+                        uia_pid: element.0.get_process_id().ok().filter(|pid| *pid != 0),
+                        uia_root: root,
+                        win32_root,
+                        win32_pid,
+                    },
+                    window.pid.into(),
+                    handle,
+                )
+                .is_ok();
+                Ok(identified && clickable(element, deadline))
+            },
             |element| {
                 parent_step(&walker, element).map_err(|()| {
                     AdapterError::new(ErrorCode::ActionFailed, "Window ancestry read failed")
@@ -160,7 +220,7 @@ mod live {
             },
         )?
         .ok_or_else(nothing_actionable)?;
-        Ok((element, OperationTarget::for_window(&window)?))
+        Ok(element)
     }
 
     fn live_window(window_id: &str, deadline: Deadline) -> Result<WindowInfo, AdapterError> {
@@ -174,7 +234,7 @@ mod live {
         .into_iter()
         .find(|window| window.id == window_id)
         .filter(|window| {
-            window.state.minimized != Some(true) && window.state.visible != Some(false)
+            window.state.minimized == Some(true) || window.state.visible != Some(false)
         })
         .ok_or_else(|| {
             AdapterError::new(

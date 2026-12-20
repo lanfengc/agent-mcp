@@ -4,7 +4,7 @@ navTitle: Mouse
 description: Reference for mouse commands, including Windows background hover, movement and clicks. Moving the system cursor requires --headed.
 ---
 
-Use `--window-id` to direct `hover`, `drag`, `mouse-move`, `mouse-click`, or `mouse-wheel` to one window. `mouse-click --window-xy` uses accessibility, while `mouse-click --xy` with a window ID sends Windows messages. Commands that move the system cursor require the global `--headed` flag. A headless request to move the system cursor returns the following error.
+Use `--window-id` to direct `hover`, `drag`, `mouse-move`, `mouse-click`, or `mouse-wheel` to one window. `mouse-click --window-xy` tries accessibility first. In ordinary mode it can bring the window forward and click a verified point if accessibility cannot deliver. `mouse-click --xy` with a window ID sends Windows messages. Screen input without a target window requires the global `--headed` flag. A headless request to move the system cursor returns the following error.
 
 ```json
 {
@@ -121,7 +121,7 @@ The headed form moves the system cursor and returns the same report as `hover`.
 
 ## mouse-click
 
-Use `--window-id` with `--xy` to send a background click as Windows messages. Use `--window-id` with `--window-xy` for a window-relative accessibility click. With the message route, add `--capture-id` for image pixels or `--client` for client-area pixels. Plain `--xy` uses screen coordinates. The cursor and focus stay where they are unless you add `--cursor-fallback` or `--restore-minimized`.
+Use `--window-id` with `--xy` to send a background click as Windows messages. Use `--window-id` with `--window-xy` for a window-relative click. Ordinary mode restores a minimized target and can use physical input when accessibility sends nothing. A foreground fallback takes place immediately, with no wait for the user to stop moving the mouse. With the message route, add `--capture-id` for image pixels or `--client` for client-area pixels. Plain `--xy` uses screen coordinates. The cursor and focus stay where they are unless you add `--cursor-fallback` or `--restore-minimized`.
 
 In [background-only mode](/desktop/configuration#background-only-mode), choose either window-targeted route. The policy refuses `--cursor-fallback` and `--restore-minimized`.
 

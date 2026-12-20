@@ -53,6 +53,13 @@ fn execute_with_deadline(
     mut request: ActionRequest,
     deadline: Deadline,
 ) -> Result<RefActionLanding, AdapterError> {
+    context.adapter.prepare_ref_input(context.entry, deadline)?;
+    if matches!(request.action, crate::Action::SetFocus) {
+        super::ref_action_foreground::authorize_explicit_focus(
+            &mut request,
+            context.adapter.auto_foreground_for_ref(context.entry),
+        );
+    }
     let polls = request.timeout_ms.is_some_and(|timeout_ms| timeout_ms > 0);
     let mut saw_ambiguity = false;
     let mut refusal: Option<AdapterError> = None;

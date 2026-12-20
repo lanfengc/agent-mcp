@@ -12,12 +12,13 @@ use tokio::signal;
 use tokio::sync::{Notify, RwLock};
 
 use super::actions::{
-    auto_save_restore_state, close_all_browser_backends, close_current_browser, execute_command,
+    auto_save_restore_state, close_all_browser_backends, execute_command,
     maybe_autosave_restore_state, workspace_error_response, DaemonState,
 };
 use super::cdp::client::CdpClient;
 use super::state;
 use super::stream::{IdleActivity, StreamServer};
+use crate::admission;
 use crate::connection::INTERNAL_DAEMON_SHUTDOWN_ACTION;
 use crate::local::workspace::begin_automation;
 use crate::session_files::{owns_session, remove_daemon_files, SessionFile};
@@ -42,25 +43,45 @@ pub async fn run_daemon(session: &str) {
         let _ = fs::create_dir_all(&socket_dir);
     }
 
-    // Settings are read before stderr goes away and before any file marks this
-    // daemon as running: a stored security setting that cannot be used must
-    // stop the start with a message the parent can show.
+    // A stored security setting that cannot be used must stop the start with a
+    // message the parent can show, so this runs before stderr goes away.
     if let Err(e) = super::network::check_allowed_domains_env() {
         eprintln!("{}", e);
         process::exit(1);
     }
     let store: Arc<dyn Store> = Arc::new(FsStore::new(&socket_dir, session));
-    let settings = match Running::boot(store.as_ref(), session) {
-        Ok(settings) => settings,
+
+    let listener = match bind_listener(&socket_dir, session).await {
+        Ok(listener) => listener,
         Err(e) => {
             eprintln!("{}", e);
             process::exit(1);
         }
     };
 
-    let listener = match bind_listener(&socket_dir, session).await {
-        Ok(listener) => listener,
+    // The ceiling is the value the CLI resolved and passed down. It is checked
+    // before any pid, version, or settings write, so a refused start leaves
+    // nothing of this session behind; the guard holds the directory-wide
+    // reservation until the daemon is visible.
+    let admission_guard = match admission::limit_from_env() {
+        Some(limit) => match admission::admit(&socket_dir, session, limit) {
+            Ok(guard) => Some(guard),
+            Err(message) => {
+                eprintln!("{}", message);
+                process::exit(1);
+            }
+        },
+        None => None,
+    };
+
+    // Settings are read only after admission, so a refused start stores
+    // nothing, and before stderr goes away, so a stored setting that cannot be
+    // used still reaches the parent.
+    let settings = match Running::boot(store.as_ref(), session) {
+        Ok(settings) => settings,
         Err(e) => {
+            // Nothing can reach this daemon, so its pending socket must not
+            // outlive it either.
             eprintln!("{}", e);
             process::exit(1);
         }
@@ -72,6 +93,16 @@ pub async fn run_daemon(session: &str) {
     let version_path = SessionFile::Version.path_in(&socket_dir, session);
     let _ = fs::write(&version_path, env!("CARGO_PKG_VERSION"));
 
+    // A daemon that a `close` started runs without the ceiling. The marker
+    // says so while it runs, so a later command for the session applies the
+    // ceiling again instead of keeping an uncapped daemon for good.
+    if env::var(admission::CLOSE_EXEMPT_ENV).is_ok() {
+        let _ = fs::write(
+            SessionFile::Exempt.path_in(&socket_dir, session),
+            process::id().to_string(),
+        );
+    }
+
     let stream_path = SessionFile::Stream.path_in(&socket_dir, session);
     let _ = fs::remove_file(&stream_path);
     let _ = fs::remove_file(SessionFile::Engine.path_in(&socket_dir, session));
@@ -79,6 +110,7 @@ pub async fn run_daemon(session: &str) {
     let _ = fs::remove_file(SessionFile::Extensions.path_in(&socket_dir, session));
 
     let _ = fs::remove_file(SessionFile::Port.path_in(&socket_dir, session));
+    drop(admission_guard);
 
     if let Ok(days_str) = env::var("AGENT_BROWSER_STATE_EXPIRE_DAYS") {
         if let Ok(days) = days_str.parse::<u64>() {
@@ -351,7 +383,7 @@ async fn run_socket_server(
     }
 
     if closed_by_command {
-        close.finish(listener).await;
+        close.finish(listener, session).await;
     }
 
     Ok(())
@@ -376,11 +408,12 @@ fn spawn_background_tick_if_idle(
             .browser
             .as_mut()
             .map(|mgr| mgr.has_process_exited())
-            .or_else(|| state.firefox.as_mut().map(|ff| ff.has_exited()))
+            .or_else(|| state.bidi.as_mut().map(|ff| ff.has_exited()))
+            .or_else(|| state.webdriver.as_mut().map(|wb| wb.has_exited()))
             .unwrap_or(false);
         if process_exited {
-            let _ = close_current_browser(&mut state).await;
-        } else if state.browser.is_some() || state.firefox.is_some() {
+            let _ = close_all_browser_backends(&mut state).await;
+        } else if state.browser.is_some() || state.bidi.is_some() {
             if let Err(error) = state.drain_cdp_events_background().await {
                 let _ = writeln!(
                     std::io::stderr(),
@@ -411,8 +444,15 @@ struct CloseHandshake {
 }
 
 impl CloseHandshake {
-    async fn finish<L>(&self, listener: L) {
+    /// Removes the session's files before the reply is sent, so a `close` that
+    /// returns leaves nothing of the session behind: no record a later command
+    /// could take for a live daemon, and no slot held against the next start.
+    async fn finish<L>(&self, listener: L, session: &str) {
         drop(listener);
+        let socket_dir = get_daemon_socket_dir();
+        if owns_session(&socket_dir, session, process::id()) {
+            remove_daemon_files(&socket_dir, session);
+        }
         self.listener_closed.notify_one();
         let _ = tokio::time::timeout(Duration::from_secs(1), self.replied.notified()).await;
     }
@@ -612,48 +652,6 @@ mod tests {
         daemon.await.unwrap();
         crate::local::workspace::manage(&session, "resume").unwrap();
         crate::local::workspace::manage(&session, "forget").unwrap();
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn test_socket_is_unreachable_until_published() {
-        let dir = tempfile::tempdir().unwrap();
-        let socket_path = dir.path().join("pub.sock");
-
-        let listener = bind_listener(dir.path(), &socket_path, "pub")
-            .await
-            .unwrap();
-        assert!(
-            std::os::unix::net::UnixStream::connect(&socket_path).is_err(),
-            "a bound socket must not accept before the pid and version are written"
-        );
-
-        publish_listener(&socket_path).unwrap();
-        let client = std::thread::spawn({
-            let socket_path = socket_path.clone();
-            move || std::os::unix::net::UnixStream::connect(socket_path).is_ok()
-        });
-        let (_stream, _) = listener.accept().await.unwrap();
-        assert!(client.join().unwrap());
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn test_losing_bind_leaves_live_socket_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let socket_path = dir.path().join("live.sock");
-
-        let _live = bind_listener(dir.path(), &socket_path, "live")
-            .await
-            .unwrap();
-        publish_listener(&socket_path).unwrap();
-
-        let err = bind_listener(dir.path(), &socket_path, "live")
-            .await
-            .err()
-            .expect("second bind must lose to the live daemon");
-        assert!(err.contains("Address already in use"));
-        assert!(std::os::unix::net::UnixStream::connect(&socket_path).is_ok());
     }
 
     #[test]

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 #[cfg(test)]
 use agent_desktop_core::ErrorCode;
-use agent_desktop_core::{AdapterError, Deadline, ImageBuffer};
+use agent_desktop_core::{AdapterError, Deadline, ScreenshotCapture};
 
 use super::capture_display::capture_display_at;
 use super::capture_modern;
@@ -19,12 +19,15 @@ use crate::system::window::window_enum::WindowHandle;
 /// Floor reserved for Legacy when Modern is attempted (A22-style silent
 /// degradation must not starve the fallback of its deadline).
 const LEGACY_DEADLINE_FLOOR: Duration = Duration::from_millis(200);
+const QUALITY_FALLBACK_CAP: Duration = Duration::from_millis(500);
+const QUALITY_FALLBACK_TAIL: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum CaptureSubject {
     Window {
         handle: WindowHandle,
         scale_factor: f64,
+        allow_restore: bool,
     },
     Display {
         index: usize,
@@ -46,7 +49,7 @@ pub(crate) fn modern_is_supported() -> bool {
 pub(crate) fn capture_modern(
     subject: CaptureSubject,
     deadline: Deadline,
-) -> Result<ImageBuffer, AdapterError> {
+) -> Result<ScreenshotCapture, AdapterError> {
     deadline.ensure_remaining()?;
     #[cfg(test)]
     {
@@ -61,26 +64,35 @@ pub(crate) fn capture_modern(
         CaptureSubject::Window {
             handle,
             scale_factor,
+            ..
         } => capture_modern::capture_window(handle, scale_factor, deadline),
-        CaptureSubject::Display { index } => capture_modern::capture_display(index, deadline),
+        CaptureSubject::Display { index } => {
+            capture_modern::capture_display(index, deadline).map(Into::into)
+        }
     }
 }
 
 pub(crate) fn capture_legacy(
     subject: CaptureSubject,
     deadline: Deadline,
-) -> Result<ImageBuffer, AdapterError> {
+) -> Result<ScreenshotCapture, AdapterError> {
     match subject {
         CaptureSubject::Window {
             handle,
             scale_factor,
+            allow_restore,
         } => {
             let handle = handle as usize;
             super::native_call::capture(deadline, "window-capture", move || {
-                capture_window(handle as WindowHandle, scale_factor, deadline)
+                capture_window(
+                    handle as WindowHandle,
+                    scale_factor,
+                    deadline,
+                    allow_restore,
+                )
             })
         }
-        CaptureSubject::Display { index } => capture_display_at(index, deadline),
+        CaptureSubject::Display { index } => capture_display_at(index, deadline).map(Into::into),
     }
 }
 
@@ -88,13 +100,17 @@ pub(crate) fn capture_legacy(
 pub(crate) fn capture_with_precedence(
     subject: CaptureSubject,
     deadline: Deadline,
-) -> Result<ImageBuffer, AdapterError> {
+) -> Result<ScreenshotCapture, AdapterError> {
     deadline.ensure_remaining()?;
     let mut modern_failure = None;
     if modern_is_supported() && modern_can_serve(subject) {
         let modern_deadline = modern_deadline_slice(deadline);
         match capture_modern(subject, modern_deadline) {
-            Ok(image) => return Ok(image),
+            Ok(captured) => {
+                return Ok(prefer_clear_frame(captured, || {
+                    capture_quality_fallback(subject, deadline)
+                }));
+            }
             Err(error) => {
                 tracing::debug!(
                     error = %error,
@@ -109,6 +125,44 @@ pub(crate) fn capture_with_precedence(
     deadline.ensure_remaining()?;
     capture_legacy(subject, deadline)
         .map_err(|legacy_error| attach_modern_failure(legacy_error, modern_failure.as_ref()))
+}
+
+fn capture_quality_fallback(
+    subject: CaptureSubject,
+    deadline: Deadline,
+) -> Option<ScreenshotCapture> {
+    let CaptureSubject::Window {
+        handle,
+        scale_factor,
+        ..
+    } = subject
+    else {
+        return None;
+    };
+    let deadline = deadline
+        .reserving(QUALITY_FALLBACK_TAIL)
+        .capped(QUALITY_FALLBACK_CAP);
+    capture_legacy(
+        CaptureSubject::Window {
+            handle,
+            scale_factor,
+            allow_restore: false,
+        },
+        deadline,
+    )
+    .ok()
+}
+
+fn prefer_clear_frame(
+    captured: ScreenshotCapture,
+    fallback: impl FnOnce() -> Option<ScreenshotCapture>,
+) -> ScreenshotCapture {
+    if captured.blank_suspected == Some(true)
+        && let Some(clear) = fallback().filter(|frame| frame.blank_suspected == Some(false))
+    {
+        return clear;
+    }
+    captured
 }
 
 /// Windows Graphics Capture never starts a frame stream for an iconic window,

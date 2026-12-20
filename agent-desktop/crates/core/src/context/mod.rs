@@ -11,6 +11,7 @@ use std::time::Instant;
 mod cursor;
 mod options;
 mod session_scope;
+mod target_window;
 mod wait_selector;
 
 use options::CommandOptions;
@@ -24,6 +25,7 @@ pub struct CommandContext {
     trace: TraceConfig,
     artifacts_full: bool,
     options: CommandOptions,
+    target_window: Option<crate::WindowInfo>,
 }
 
 /// Emits `command.start` on construction and `command.end` on `complete`.
@@ -99,6 +101,7 @@ impl CommandContext {
             inherited_deadline: None,
             trace: TraceConfig::build(trace_path, segment_dir, trace_strict)?,
             artifacts_full,
+            target_window: None,
             options: CommandOptions {
                 cursor_overlay,
                 agent_id: None,
@@ -220,6 +223,7 @@ impl CommandContext {
             verified_point: None,
             expected_process: None,
             typing_mode: crate::actions::TypingMode::default(),
+            physical_pointer_only: false,
         }
     }
 
@@ -271,6 +275,7 @@ impl CommandContext {
             trace,
             artifacts_full,
             options: self.options.for_batch(cursor_overlay),
+            target_window: self.target_window.clone(),
         })
     }
 

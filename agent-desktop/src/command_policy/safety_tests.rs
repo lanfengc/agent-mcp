@@ -324,6 +324,17 @@ fn a_restrictive_policy_refuses_batch() {
 }
 
 #[test]
+fn observation_needs_screenshot_access_unless_tree_only() {
+    let only_tree = policy(true, Some(vec!["snapshot"]));
+    let read = policy(true, Some(vec!["snapshot", "screenshot"]));
+    for mode in ["auto", "image", "ocr", "tree"] {
+        let request = command(&["snapshot", "--observe", mode, "--window-id", "fixture"]);
+        assert_eq!(only_tree.check(&request).is_ok(), mode == "tree");
+        assert!(read.check(&request).is_ok());
+    }
+}
+
+#[test]
 fn an_unrestricted_policy_allows_mutation() {
     assert!(
         policy(false, None)

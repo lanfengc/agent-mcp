@@ -54,9 +54,11 @@ pub(crate) fn execute(
             .with_typing_mode(crate::actions::TypingMode::FixedIntervalUnit);
         let mut landed = None;
         let delivered = match &burst {
-            Some(burst) => deliver(adapter, burst, request, budget(unit)).map(|_| {
-                crate::ref_action::presentation::move_caret(adapter, context, &burst.handle);
-            }),
+            Some(burst) => {
+                deliver(adapter, burst, request, budget(unit), &per_keystroke).map(|_| {
+                    crate::ref_action::presentation::move_caret(adapter, context, &burst.handle);
+                })
+            }
             None => execute_ref_action_landing(
                 RefArgs {
                     ref_id: args.ref_id.clone(),
@@ -168,15 +170,43 @@ fn deliver(
     burst: &Burst,
     request: crate::ActionRequest,
     timeout_ms: u64,
+    context: &CommandContext,
 ) -> Result<crate::ActionResult, AppError> {
     let deadline = crate::Deadline::after(timeout_ms)?;
     let lease = adapter.acquire_interaction_lease(deadline)?;
-    confirm_target(adapter, burst, &request, deadline)?;
     let request = match &burst.process {
         Some(process) => request.with_expected_process(process.clone()),
         None => request,
     };
-    Ok(adapter.execute_action(&burst.handle, request, &lease)?)
+    let original = confirm_target(adapter, burst, &request, deadline).and_then(|()| {
+        adapter
+            .execute_action(&burst.handle, request.clone(), &lease)
+            .map_err(AppError::from)
+    });
+    let target = crate::ref_action::ref_action_wait_context::RefActionWaitContext {
+        adapter,
+        entry: &burst.entry,
+        ref_id: "<type-interval>",
+        context,
+    };
+    match original {
+        Err(AppError::Adapter(error))
+            if crate::ref_action::ref_action_foreground::can_retry(target, &request, &error) =>
+        {
+            let target =
+                crate::ref_action::ref_action_context::RefActionContext::new(target, deadline);
+            let dispatched =
+                crate::ref_action::ref_action_foreground::retry(target, request, &lease)?;
+            drop(lease);
+            Ok(dispatched.after_release.settle(
+                adapter,
+                &dispatched.handle,
+                deadline,
+                dispatched.result,
+            ))
+        }
+        result => result,
+    }
 }
 
 /// Re-runs the first keystroke's live check so a replacement element is refused.

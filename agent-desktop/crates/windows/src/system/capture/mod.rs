@@ -13,6 +13,8 @@ pub(crate) mod capture_test_support;
 #[cfg(target_os = "windows")]
 pub(crate) mod capture_window;
 #[cfg(target_os = "windows")]
+mod frame_quality;
+#[cfg(target_os = "windows")]
 pub(crate) mod gdi_surface;
 #[cfg(target_os = "windows")]
 pub(crate) mod png_codec;

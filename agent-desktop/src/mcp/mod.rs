@@ -1,9 +1,12 @@
 //! Stdio MCP server. Every leaf CLI command is one tool, and every call runs that command through the CLI.
 
+mod act;
 mod bound_session;
 mod call;
 mod calls;
 mod catalog;
+mod observe;
+mod profile;
 
 use clap::{ArgAction, ArgMatches, Command, CommandFactory, parser::ValueSource};
 use serde_json::{Map, Value, json};
@@ -21,14 +24,13 @@ const TOOLS_TTL_MS: u64 = 86_400_000;
 const MAX_CONCURRENT_CALLS: usize = 8;
 const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 const INSTRUCTIONS: &str = "\
-agent-desktop reads native accessibility trees and operates desktop apps. Each tool runs the \
-agent-desktop CLI command of the same name and returns its JSON envelope: ok with data, or ok \
-false with error; a call rejected before the command runs returns plain text. desktop_sandbox_exec \
+agent-desktop reads native accessibility trees and operates desktop apps. The observation and action shortcuts use snapshot and batch. Other tools run the \
+agent-desktop CLI command of the same name. Each returns a JSON envelope with data or an error. A call rejected before the command runs returns plain text. desktop_sandbox_exec \
 is the exception: its text is the guest command's own stdout, empty included, and isError follows \
 the guest's exit status. Read \
 desktop_skills_get with name \"desktop\" first for the observe-act loop, and with name \
 \"platform\" for what differs on this OS. The skills use CLI syntax: `agent-desktop snapshot \
---app Finder` is desktop_snapshot with {\"app\": \"Finder\"}, and the input schema replaces \
+--window-id W` is desktop_snapshot with {\"window_id\": \"W\"}, and the input schema replaces \
 --help. Global flags (--session, --agent-id, --headed, --wait-for, --trace) are fixed \
 by how this server was started and cannot be passed per call; desktop_sandbox_exec gets none of \
 them, so put the guest command's flags in its args. Refs such as @s8f3k2p9:e1 come from \
@@ -39,16 +41,26 @@ windows in place. Verify the same window after delivery. Repeat an action only w
 
 /// The `mcp` subcommand; it lives outside `Commands` because it serves commands rather than being one.
 pub(crate) fn command() -> Command {
-    Command::new("mcp").about(
-        "Serve every command as an MCP tool over stdio; global flags given here apply to every call",
-    )
+    Command::new("mcp")
+        .about("Serve MCP over stdio with the same global flags for every call")
+        .arg(
+            clap::Arg::new("tools")
+                .long("tools")
+                .value_parser(["all", "core"])
+                .default_value("all")
+                .help("Expose all desktop tools or the small window observation and action set"),
+        )
 }
 
 /// Serves MCP over stdin and stdout until stdin closes, then finishes the tool calls already running.
 /// At most `MAX_CONCURRENT_CALLS` calls run at once, and a message longer than `MAX_MESSAGE_BYTES` is refused unread.
 pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
+    let core = matches
+        .get_one::<String>("tools")
+        .is_some_and(|s| s == "core");
     let server = Arc::new(Server {
-        tools: catalog::tools(),
+        tools: profile::tools(core),
+        core,
         globals: forwarded_globals(matches),
         session: bound_session::BoundSession::new(session_pinned(matches)),
         calls: calls::Calls::default(),
@@ -127,6 +139,7 @@ fn read_message(input: &mut impl BufRead) -> Option<Result<Vec<u8>, RpcError>> {
 }
 
 struct Server {
+    core: bool,
     tools: Vec<catalog::Tool>,
     globals: Vec<String>,
     session: bound_session::BoundSession,
@@ -186,11 +199,11 @@ impl Server {
             }
         }
         let mut result = match method {
-            "initialize" => initialize(params),
+            "initialize" => initialize(params, self.core),
             "server/discover" => json!({
                 "supportedVersions": supported_versions(),
                 "capabilities": { "tools": {} },
-                "instructions": instructions(),
+                "instructions": instructions(self.core),
                 "ttlMs": TOOLS_TTL_MS,
                 "cacheScope": "public",
             }),
@@ -231,17 +244,22 @@ impl Server {
     }
 }
 
-fn instructions() -> String {
+fn instructions(core: bool) -> String {
+    let guide = if core {
+        profile::GUIDE.to_owned()
+    } else {
+        format!("{} {INSTRUCTIONS}", profile::GUIDE)
+    };
     if matches!(agent_desktop_windows::background_only(), Ok(true)) {
         format!(
-            "{INSTRUCTIONS} Background-only mode is active. A verified target can be in front. Use refs or window_id. Text via press requires receiver_hwnd. Only explicit restore by window_id is allowed for window management. No clipboard or physical input. Stop on POLICY_DENIED."
+            "{guide} Background-only mode is active. A verified target can be in front. Use refs or window_id. Text via press requires receiver_hwnd. Only explicit restore by window_id is allowed for window management. No clipboard or physical input. Stop on POLICY_DENIED."
         )
     } else {
-        INSTRUCTIONS.to_owned()
+        guide
     }
 }
 
-fn initialize(params: &Value) -> Value {
+fn initialize(params: &Value, core: bool) -> Value {
     let version = params["protocolVersion"]
         .as_str()
         .and_then(|requested| LEGACY_VERSIONS.iter().find(|known| **known == requested))
@@ -250,7 +268,7 @@ fn initialize(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": {} },
         "serverInfo": server_info(),
-        "instructions": instructions(),
+        "instructions": instructions(core),
     })
 }
 

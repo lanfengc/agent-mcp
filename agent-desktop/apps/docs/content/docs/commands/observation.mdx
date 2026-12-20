@@ -41,6 +41,26 @@ agent-desktop snapshot [--app NAME] [--window-id ID] [-i] [--compact] [--skeleto
 
 Errors specific to `snapshot`: `INVALID_ARGS` for `--root` with `--surface` or `--wait-for`, a bare ref, `--max-depth` above 128, or an unsupported `--surface` when the platform supports other surfaces; `PLATFORM_NOT_SUPPORTED` when the adapter supports no surfaces; `WINDOW_NOT_FOUND` when a window-owned surface has no window; `AMBIGUOUS_TARGET` when a window-owned lookup has several candidate windows; `STALE_REF`, `SNAPSHOT_NOT_FOUND`, or `TIMEOUT` for a `--root` drill. See [What a drill refuses](/desktop/skeleton-and-drill-down#what-a-drill-refuses). Supported surfaces are listed on [Windows](/desktop/platforms/windows#surfaces).
 
+### Read one Windows window
+
+```powershell
+agent-desktop snapshot --window-id $windowId --observe auto --compact
+```
+
+Use the ID from `list-windows`. The MCP equivalent is `desktop_observe` with
+`window_id` and optional `mode` and `timeout_ms`. The default budget is 8 seconds.
+
+- `auto` tries the accessibility tree, then Windows OCR if the tree lacks useful
+  controls and labels. When text is unavailable it returns the same window image.
+- `tree` only reads the tree. `ocr` requests local OCR. `image` skips both readers.
+- `source` identifies the result. Use tree refs with semantic commands. For
+  OCR or image pixels use the matching `capture_id`. Inspect a suspect blank
+  frame before acting. Observation keeps minimized windows in place.
+
+Leave out `--observe` for a filtered, rooted or wait-selector snapshot.
+When using a command allowlist, permit both `snapshot` and `screenshot` for
+modes that may capture pixels.
+
 ## find
 
 Searches by role, name, value, text, description, native id, or state, and returns refs you can act on. Use it when you know the target.

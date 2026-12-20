@@ -52,15 +52,15 @@ claude mcp add --env AGENT_DESKTOP_BACKGROUND_ONLY=1 --transport stdio --scope u
 ## 使用边界
 
 - 严格后台模式仍可修改目标内容。只授权可信客户端操作指定窗口。鼠标经过窗口或把它切到前台不会自动暂停任务。
-- 目标被弹窗禁用时，工具会停止投递。最小化窗口需要明确要求还原。部分自绘控件不响应后台输入，收到 `delivered_unverified` 后请读回结果，避免重复提交。
+- 普通模式操作最小化窗口时会按需还原。后台无法执行且确认尚未投递时，可立即切到前台，使用真实鼠标或键盘。严格后台模式只按明确请求还原。目标被弹窗禁用时，工具会停止投递。部分自绘控件不响应后台输入，收到 `delivered_unverified` 后请读回结果，避免重复提交。
 - 桌面模式只约束桌面服务。浏览器首次启动可能显示窗口。专用会话会保留登录资料，请按任务和账号隔离。Android 需要 ADB 和设备授权。
 
 ## 项目来源与维护
 
 | 组件 | 来源 | 本项目的工作 |
 | --- | --- | --- |
-| `agent-desktop` | [Vercel Labs v1.4.1](https://github.com/vercel-labs/agent-desktop/releases/tag/v1.4.1) · Apache-2.0 | Windows 定向输入、严格后台模式、弹窗识别和截图校验 |
-| `agent-browser` | [Vercel Labs v0.45.0](https://github.com/vercel-labs/agent-browser/releases/tag/v0.45.0) · Apache-2.0 | 持久会话、人工接管、后台标签和下载体验 |
+| `agent-desktop` | [Vercel Labs v1.4.1](https://github.com/vercel-labs/agent-desktop/releases/tag/v1.4.1) · Apache-2.0 | 窗口识别、同窗操作与核验、定向输入和严格后台模式 |
+| `agent-browser` | [Vercel Labs v0.45.1](https://github.com/vercel-labs/agent-browser/releases/tag/v0.45.1) · Apache-2.0 | 持久会话、人工接管、后台标签和下载体验 |
 | `agent-android` | lanfengc 独立开发 · [MIT](agent-android/LICENSE) | Rust ADB 客户端、界面定位、带断言的测试流程和崩溃日志 |
 
 [功能与源码构建](docs/windows.md) · [升级与回归记录](customizations/README.md) · [第三方声明](THIRD_PARTY_NOTICES.md) · [反馈兼容性问题](https://github.com/lanfengc/agent-mcp/issues/new/choose)

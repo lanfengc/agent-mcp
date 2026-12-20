@@ -71,11 +71,17 @@ Claude Code 和 Claude Desktop 可以使用同一份 JSON。将下方 `command` 
 
 ### agent-desktop 的 Windows 改动
 
+- `desktop_observe` 接收 `window_id`。默认先查看 UI Automation 控件树，控件与文字不足时对原窗口截图并在本机做 OCR。没有可用文字时，将图像交给当前 Codex 或 Claude。无需配置额外模型。可传 `mode` 选择 `tree`、`ocr` 或 `image`。只希望返回控件信息时选 `tree`。
+- `desktop_act` 在一个窗口里执行已确定的步骤。操作前检查整组参数，每步核对目标，失败后停止。通过 `wait` 明确验证预期结果。[调用示例](../agent-desktop/apps/docs/content/docs/commands/batch.mdx)。
+- 保留默认的完整工具列表。桌面服务启动参数 `mcp --tools core` 仅提供列窗口、观察、操作、等待、显式还原和技能查询。严格后台模式仍由 `AGENT_DESKTOP_BACKGROUND_ONLY=1` 单独控制。
+
+**普通模式（默认）**　对已确认的目标执行输入时，按需还原最小化窗口，完成后保持还原。先尝试后台操作。控件点击、整窗坐标点击或输入需要前台且确认尚未投递时，可立即切换焦点并使用系统鼠标或键盘，不等待用户空闲。操作完成后尝试归还焦点和光标。若焦点已经转移到第三个窗口，工具不会再去切回原窗口。单纯观察不触发这种输入回退。显式 `focus` 让指定控件保持焦点。`focus_returned: false` 表示回读时未能同时确认原前台窗口与窗口层级，操作本身可能已经成功。
+
 **严格后台模式（可选）**　在 Codex 的 `[mcp_servers.agent-desktop]` 配置中合并 `env = { AGENT_DESKTOP_BACKGROUND_ONLY = "1" }`，Claude 的对应服务使用 `"env": { "AGENT_DESKTOP_BACKGROUND_ONLY": "1" }`。保留已有环境变量，重启该 MCP 服务后生效。默认关闭，CLI 也可通过同名环境变量启用。
 
 严格模式下，鼠标经过目标窗口、切到前台查看进度都可以继续操作。工具使用控件引用或定向窗口消息，不移动真实鼠标，不模拟系统键盘，不读写剪贴板，也不自动切回原窗口。用 `press --text` 输入文字时，必须同时指定 `--window-id` 和已核实的 `--receiver-hwnd`。
 
-截图和输入都不会临时还原最小化窗口。需要还原时，显式执行 `restore --window-id <id>`，工具请求 Windows 还原且不激活窗口。应用自身仍可能激活或弹窗。目标被禁用时停止投递，能识别可见弹窗时返回 `blocking_window_id`。窗口移动、尺寸或已记录的 DPI 改变后，重新截图再用 `capture_id` 操作。
+严格模式下，截图和输入都不会临时还原最小化窗口。需要还原时，显式执行 `restore --window-id <id>`，工具请求 Windows 还原且不激活窗口。应用自身仍可能激活或弹窗。目标被禁用时停止投递，能识别可见弹窗时返回 `blocking_window_id`。窗口移动、尺寸或已记录的 DPI 改变后，重新截图再用 `capture_id` 操作。
 
 严格模式拒绝 `--headed`、光标回退和其他窗口管理命令。批处理会先检查全部命令，随后逐步核对目标。遇到 `POLICY_DENIED` 停下该步骤，已完成的操作不会撤销。下列可选的光标回退和临时还原仅适用于普通模式。
 
@@ -87,6 +93,8 @@ Claude Code 和 Claude Desktop 可以使用同一份 JSON。将下方 `command` 
 - **会话与执行控制**　服务进程具备 `SeTcbPrivilege` 时，可从非交互会话切换到活动用户桌面执行命令。可通过 `AGENT_DESKTOP_READ_ONLY`、`AGENT_DESKTOP_ALLOWED_COMMANDS` 和 `AGENT_DESKTOP_AUDIT_LOG` 分别设置只读模式、允许的命令和审计日志。
 
 ### agent-browser 的 Windows 改动
+
+- v0.45.1 在点击、填写等命令上支持 `--observe`，MCP 参数为 `observe: true`。通过 `data.observation` 获取页面变化。原有的 `fast-observe`、`fast-act` 和工作区接口继续可用。
 
 - **工作空间和接管**　使用 `--session NAME workspace create` 登记会话。接管时运行 `workspace handoff`，在原窗口完成手动操作后运行 `workspace resume`，再取新快照。关闭工作空间会保留原有登录资料。
 - **快速操作和工作流**　`fast-observe` 读取紧凑的交互快照，`fast-act` 在一次调用中执行动作并读取结果。`workflow run` 支持条件、限次循环和 2 到 4 个独立工作空间并行。已有的 `core,tabs` 配置可以使用这些工具。详见[操作示例和限制](../customizations/README.md#浏览器用法)。

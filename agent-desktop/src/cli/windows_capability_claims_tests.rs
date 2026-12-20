@@ -36,7 +36,7 @@ fn windows_skill_capability_claims_resolve_against_dispatch() {
     for name in ["type", "right-click", "focus"] {
         assert!(
             working.contains(name),
-            "the headed-only command claim '{name}' must be checked against dispatch"
+            "the Windows skill command claim '{name}' must be checked against dispatch"
         );
     }
     for name in working.iter().chain(unavailable.iter()) {

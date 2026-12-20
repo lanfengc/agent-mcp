@@ -203,6 +203,7 @@ impl Running {
             viewport_size: None,
             use_real_keychain: false,
             webgpu: self.bool(Key::Webgpu).unwrap_or(false),
+            smooth_scrolling: self.smooth_scrolling(),
             webmcp: self.webmcp(),
             restrict_webrtc: self.get(Key::AllowedDomains).is_some(),
         }
@@ -265,6 +266,10 @@ impl Running {
 
     pub fn webmcp(&self) -> bool {
         self.bool(Key::Webmcp).unwrap_or(true)
+    }
+
+    pub fn smooth_scrolling(&self) -> bool {
+        self.bool(Key::SmoothScrolling).unwrap_or(false)
     }
 
     /// The raw provider name, whatever else is set.

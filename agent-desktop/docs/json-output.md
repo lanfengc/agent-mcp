@@ -212,6 +212,8 @@ of the menu item in a fresh window observation.
 
 A screenshot of one window (`--window-id` or `--app`) adds `data.capture_id`, `data.window_id`, `data.window_bounds`, `data.capture_bounds` and `data.capture_time_ms` when the window has bounds. `capture_bounds` is the screen rectangle that the image pixels cover. On Windows it is the DWM extended frame when the image has that size, and `window_bounds` otherwise. `capture_id` is opaque; pass it unchanged to `mouse-click --background` to make `--xy` image pixels.
 
+Window screenshots also report `data.capture_backend` (`wgc` or `print_window`) and `data.blank_suspected`. A nearly uniform frame can indicate either real window content or a missing paint. When Windows Graphics Capture returns such a frame, the tool briefly tries PrintWindow on the same window without restoring it. If the alternate capture has no visible detail or fails, the response keeps the first image with `blank_suspected: true`. Prefer a fresh accessibility snapshot before targeting pixels in a suspect frame.
+
 `screenshot --ocr` (Windows) adds `data.ocr`: `text` and `lines`, where each line has `text`, `rect` and `words`, and each word has `text` and `rect`. A `rect` is `x`, `y`, `width` and `height` in image pixels. `--ocr-query` adds `data.ocr_match` with `text`, `line`, `x`, `y`, `width`, `height`, `center_x` and `center_y`. The field is omitted when nothing matches.
 
 `mouse-click --background` (Windows) returns the adapter report with the request echoed beside it: `window_id`, `space` (`screen`, `image`, or `client`), `screen_x` and `screen_y` for screen or image input, or `client_x` and `client_y` for client input, `restore_minimized`, `cursor_fallback` and `semantic`, plus `capture_id`, `image_x` and `image_y` when a capture id was passed. `details` depends on how the click was delivered:
@@ -226,6 +228,21 @@ A screenshot of one window (`--window-id` or `--app`) adds `data.capture_id`, `d
 `target_hwnd` is the window that received the messages, as a window id: the child control under the point when there is one, otherwise the target window. `client_x` and `client_y` are in that window's client coordinates. The disposition is always `delivered_unverified` with `retry: "unsafe"`: the messages or the invoke call were accepted, not proven to have changed the app.
 
 A capture that no longer matches the window, its process instance, its bounds or the capture-age limit (default 10 seconds, `AGENT_DESKTOP_MAX_CAPTURE_AGE_MS`) fails with `STALE_REF`, `not_delivered`, and `details.kind: "stale_capture"`, `details.reason` and `details.capture_id`.
+
+## Single-window observations and actions
+
+`snapshot --observe` and `desktop_observe` add a `data.source` field.
+`tree` preserves snapshot refs and completeness fields. `ocr` returns
+`ocr.text` and `ocr.lines` with pixel rectangles. `image` returns inline image
+bytes, which the MCP server moves to a separate image content block.
+`tree_fallback` and `ocr_fallback` record the reason when auto changes readers.
+The two visual results share the screenshot geometry and capture diagnostics.
+
+`desktop_act` reports the batch results and a `summary` with `successful_steps`,
+`failed_steps` and `satisfied_waits`. A failed step sets `ok` to false and
+moves the results and summary under `error.details`. Inspect completed steps
+and their dispositions. Errors during argument validation can occur before
+any steps run.
 
 ## Find result shape
 

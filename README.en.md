@@ -52,15 +52,15 @@ Check the connection with `/mcp` in Codex or Claude Code. [Manual setup, optiona
 ## Scope and permissions
 
 - Strict mode can still change the target app. Only grant trusted clients access to the intended window. Moving the pointer over the window or bringing it to the foreground does not pause the agent.
-- Input stops when a dialog disables the target. Restoring a minimized window requires an explicit request. Some custom controls ignore window messages. When an action returns `delivered_unverified`, read the result before retrying it.
+- Ordinary mode restores a minimized target for input. If a supported background action cannot be delivered, the tool can take focus and use the physical pointer or keyboard immediately. Strict mode requires an explicit restore. Input stops when a dialog disables the target. Some custom controls ignore window messages. When an action returns `delivered_unverified`, read the result before retrying it.
 - Strict mode applies only to the desktop service. Starting a browser may show a window. Dedicated sessions retain sign-in data, so separate accounts and tasks. Android requires ADB and an authorized device.
 
 ## Credits and maintenance
 
 | Component | Origin | Work in this project |
 | --- | --- | --- |
-| `agent-desktop` | [Vercel Labs v1.4.1](https://github.com/vercel-labs/agent-desktop/releases/tag/v1.4.1) · Apache-2.0 | Targeted Windows input, strict mode, dialog detection and capture validation |
-| `agent-browser` | [Vercel Labs v0.45.0](https://github.com/vercel-labs/agent-browser/releases/tag/v0.45.0) · Apache-2.0 | Persistent sessions, handoff, background tabs and download controls |
+| `agent-desktop` | [Vercel Labs v1.4.1](https://github.com/vercel-labs/agent-desktop/releases/tag/v1.4.1) · Apache-2.0 | Window observation, scoped actions and checks, targeted input and strict mode |
+| `agent-browser` | [Vercel Labs v0.45.1](https://github.com/vercel-labs/agent-browser/releases/tag/v0.45.1) · Apache-2.0 | Persistent sessions, handoff, background tabs and download controls |
 | `agent-android` | Written by lanfengc · [MIT](agent-android/LICENSE) | Rust ADB client, element selection, flow assertions and crash logs |
 
 [Build and package on Windows](docs/services.md#build) · [Upgrade and regression log in Chinese](customizations/README.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Report a compatibility issue](https://github.com/lanfengc/agent-mcp/issues/new/choose)

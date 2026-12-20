@@ -18,6 +18,7 @@ const NON_COMMAND_MODULES: &[&str] = &[
     "mouse_wheel_background",
     "notification_identity",
     "notification_policy",
+    "observe",
     "operation_response",
     "point_resolve",
     "pointer_action",

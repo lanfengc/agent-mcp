@@ -183,7 +183,14 @@ pub fn run_with_context(
         opts.surface,
         deadline,
     )?;
-    let mut result = build_for_owners(adapter, opts, owners, deadline, true)?;
+    let result = build_for_owners(adapter, opts, owners, deadline, true)?;
+    persist(result, context)
+}
+
+pub(crate) fn persist(
+    mut result: SnapshotResult,
+    context: &CommandContext,
+) -> Result<SnapshotResult, AppError> {
     let store = RefStore::for_session(context.session_id())?;
     let snapshot_id = result.save_refmap(&store)?;
     trace_artifacts::copy_refmap_if_full(context, &store, &snapshot_id, &result.refmap)?;

@@ -4,6 +4,27 @@ use crate::{
 };
 
 pub trait ActionOps: Send + Sync {
+    fn prepare_ref_input(
+        &self,
+        _entry: &crate::RefEntry,
+        _deadline: crate::Deadline,
+    ) -> Result<(), AdapterError> {
+        Ok(())
+    }
+
+    fn auto_foreground_for_ref(&self, _entry: &crate::RefEntry) -> bool {
+        false
+    }
+
+    fn temporary_foreground<'a>(
+        &self,
+        _window: &'a crate::WindowInfo,
+        _lease: &'a InteractionLease,
+        _pointer: bool,
+    ) -> Result<Box<dyn InputForeground + 'a>, AdapterError> {
+        Err(AdapterError::not_supported("temporary_foreground"))
+    }
+
     /// What a headed action on the element a ref names focuses before it is
     /// delivered.
     fn headed_focus_for_ref(
@@ -88,3 +109,5 @@ pub trait ActionOps: Send + Sync {
         Ok(None)
     }
 }
+
+pub trait InputForeground {}

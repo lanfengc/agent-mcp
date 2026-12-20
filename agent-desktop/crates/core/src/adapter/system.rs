@@ -175,7 +175,6 @@ pub trait SystemOps: Send + Sync {
     ) -> Result<SignalBaseline, AdapterError> {
         Err(AdapterError::not_supported("capture_signal_baseline"))
     }
-
     fn close_app(
         &self,
         _app: &AppInfo,
@@ -203,7 +202,19 @@ pub trait SystemOps: Send + Sync {
     ) -> Result<ImageBuffer, AdapterError> {
         Err(AdapterError::not_supported("screenshot"))
     }
-
+    fn capture_screenshot(
+        &self,
+        target: ScreenshotTarget,
+        deadline: Deadline,
+        allow_restore: bool,
+    ) -> Result<crate::ScreenshotCapture, AdapterError> {
+        if !allow_restore {
+            return Err(AdapterError::not_supported(
+                "capture without window restore",
+            ));
+        }
+        self.screenshot(target, deadline).map(Into::into)
+    }
     fn ocr_image(
         &self,
         _image: &ImageBuffer,
@@ -212,7 +223,6 @@ pub trait SystemOps: Send + Sync {
     ) -> Result<crate::OcrResult, AdapterError> {
         Err(AdapterError::not_supported("ocr_image"))
     }
-
     fn capture_bounds(
         &self,
         _window: &WindowInfo,
@@ -221,7 +231,6 @@ pub trait SystemOps: Send + Sync {
     ) -> Result<Option<crate::Rect>, AdapterError> {
         Ok(None)
     }
-
     fn screenshot_window_frame(
         &self,
         _window: &WindowInfo,
@@ -229,15 +238,12 @@ pub trait SystemOps: Send + Sync {
     ) -> Result<ImageBuffer, AdapterError> {
         Err(AdapterError::not_supported("screenshot_window_frame"))
     }
-
     fn list_displays(&self, _deadline: Deadline) -> Result<Vec<DisplayInfo>, AdapterError> {
         Err(AdapterError::not_supported("list_displays"))
     }
-
     fn focused_window(&self, _deadline: Deadline) -> Result<Option<WindowInfo>, AdapterError> {
         Err(AdapterError::not_supported("focused_window"))
     }
-
     fn press_key_for_app(
         &self,
         _process: ProcessIdentity,
@@ -247,7 +253,6 @@ pub trait SystemOps: Send + Sync {
     ) -> Result<ActionResult, AdapterError> {
         Err(AdapterError::not_supported("press_key_for_app"))
     }
-
     /// Checks the exact focused window before key delivery.
     fn press_key_for_window(
         &self,

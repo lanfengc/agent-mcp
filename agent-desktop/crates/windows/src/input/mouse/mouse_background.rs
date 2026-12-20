@@ -8,8 +8,8 @@ use agent_desktop_core::{
     validate_mouse_click_count,
 };
 
-use crate::system::window::window_ops::parse_handle;
 use crate::system::window::window_resolve::resolve_background_window;
+use crate::system::window::{window_input, window_ops::parse_handle};
 
 pub(super) const CLICK_GAP: Duration = Duration::from_millis(100);
 const RESTORE_SETTLE: Duration = Duration::from_millis(120);
@@ -28,7 +28,13 @@ pub(crate) fn post_background_click(
     deadline.ensure_remaining()?;
     point.validate()?;
     validate_mouse_click_count(options.count)?;
-    let verified = resolve_background_window(window, deadline)?;
+    let verified = if options.restore_minimized {
+        resolve_background_window(window, deadline)?
+    } else {
+        window_input::prepare(window, deadline)?
+    };
+    let still_minimized = unsafe { IsIconic(parse_handle(&verified.id)) } != 0;
+    let was_minimized = window.state.minimized == Some(true) || still_minimized;
     if !options.client && window.bounds.is_some() && window.bounds != verified.bounds {
         return Err(AdapterError::new(
             ErrorCode::StaleRef,
@@ -43,12 +49,8 @@ pub(crate) fn post_background_click(
             "The window id is not a Windows HWND-shaped id",
         ));
     }
-    let was_minimized = unsafe { IsIconic(parent) } != 0;
-    if was_minimized && !options.restore_minimized {
-        return Err(minimized_refusal());
-    }
-    let _restored = if was_minimized {
-        Some(RestoreGuard::restore(parent, deadline)?)
+    let _restored = if still_minimized && options.restore_minimized {
+        Some(RestoreGuard::restore(&verified, parent, deadline)?)
     } else {
         None
     };
@@ -98,7 +100,8 @@ pub(crate) fn post_background_click(
     let delivered = (|| -> Result<(), AdapterError> {
         for click_index in 0..options.count {
             deadline.ensure_remaining()?;
-            crate::system::background::check_target(parent)?;
+            window_input::verify_owner(&verified, parent)?;
+            crate::system::background::ensure_available(parent)?;
             if receiver != parent && unsafe { IsChild(parent, receiver) } == 0 {
                 return Err(native_failure("The click receiver left the target window"));
             }
@@ -134,7 +137,7 @@ pub(crate) fn post_background_click(
                 "client_x": client.x,
                 "client_y": client.y,
                 "window_was_minimized": was_minimized,
-                "restored_for_click": was_minimized && options.restore_minimized,
+                "restored_for_click": was_minimized,
                 "cursor_fallback": options.cursor_fallback,
                 "semantic_requested": options.semantic,
             })),
@@ -142,16 +145,19 @@ pub(crate) fn post_background_click(
     ))
 }
 
-struct RestoreGuard {
+struct RestoreGuard<'a> {
+    window: &'a WindowInfo,
     handle: crate::system::window::window_enum::WindowHandle,
 }
-impl RestoreGuard {
+impl<'a> RestoreGuard<'a> {
     fn restore(
+        window: &'a WindowInfo,
         handle: crate::system::window::window_enum::WindowHandle,
         deadline: Deadline,
     ) -> Result<Self, AdapterError> {
+        window_input::verify_owner(window, handle)?;
         unsafe { ShowWindow(handle, SW_RESTORE) };
-        let guard = Self { handle };
+        let guard = Self { window, handle };
         std::thread::sleep(RESTORE_SETTLE);
         deadline.ensure_remaining()?;
         if unsafe { IsIconic(handle) } != 0 {
@@ -163,9 +169,11 @@ impl RestoreGuard {
     }
 }
 
-impl Drop for RestoreGuard {
+impl Drop for RestoreGuard<'_> {
     fn drop(&mut self) {
-        unsafe { ShowWindow(self.handle, SW_MINIMIZE) };
+        if window_input::verify_owner(self.window, self.handle).is_ok() {
+            unsafe { ShowWindow(self.handle, SW_MINIMIZE) };
+        }
     }
 }
 
@@ -306,17 +314,6 @@ fn button_messages(button: &MouseButton) -> (u32, u32, usize) {
         MouseButton::Right => (WM_RBUTTONDOWN, WM_RBUTTONUP, MK_RBUTTON),
         MouseButton::Middle => (WM_MBUTTONDOWN, WM_MBUTTONUP, MK_MBUTTON),
     }
-}
-
-fn minimized_refusal() -> AdapterError {
-    AdapterError::new(
-        ErrorCode::InvalidArgs,
-        "Cannot post a click to a minimized window",
-    )
-    .with_suggestion(
-        "Pass --restore-minimized to restore the window for the click and minimize it again, or restore it first with the restore command",
-    )
-    .with_disposition(DeliverySemantics::not_delivered())
 }
 
 pub(super) fn invalid_target(message: &str) -> AdapterError {

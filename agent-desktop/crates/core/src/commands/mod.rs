@@ -50,6 +50,7 @@ pub mod move_window;
 pub mod notification_action;
 pub(crate) mod notification_identity;
 pub(crate) mod notification_policy;
+pub mod observe;
 pub mod open_system_surface;
 pub(crate) mod operation_response;
 pub mod permissions;

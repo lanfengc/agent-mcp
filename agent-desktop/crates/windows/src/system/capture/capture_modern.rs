@@ -6,7 +6,9 @@
 
 use std::time::Duration;
 
-use agent_desktop_core::{AdapterError, Deadline, ErrorCode, ImageBuffer, ImageFormat};
+use agent_desktop_core::{
+    AdapterError, Deadline, ErrorCode, ImageBuffer, ImageFormat, ScreenshotCapture,
+};
 use windows::Graphics::Capture::{
     Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
 };
@@ -17,6 +19,7 @@ use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 
 use super::capture_d3d::{self, CaptureDevice, resource_balance};
+use super::frame_quality::frame_appears_blank;
 use super::png_codec::encode_bgra_to_png;
 use crate::system::display::display_at;
 use crate::system::window::window_enum::WindowHandle;
@@ -32,11 +35,11 @@ pub(crate) fn capture_window(
     handle: WindowHandle,
     scale_factor: f64,
     deadline: Deadline,
-) -> Result<ImageBuffer, AdapterError> {
+) -> Result<ScreenshotCapture, AdapterError> {
     deadline.ensure_remaining()?;
     ensure_supported()?;
     let item = item_for_window(handle)?;
-    capture_item(item, scale_factor, deadline)
+    capture_item(item, scale_factor, deadline, true)
 }
 
 pub(crate) fn capture_display(
@@ -48,7 +51,7 @@ pub(crate) fn capture_display(
     let display = display_at(index, deadline)?;
     let monitor = monitor_handle_from_id(&display.id)?;
     let item = item_for_monitor(monitor)?;
-    capture_item(item, display.scale, deadline)
+    capture_item(item, display.scale, deadline, false).map(|capture| capture.image)
 }
 
 fn ensure_supported() -> Result<(), AdapterError> {
@@ -66,7 +69,8 @@ fn capture_item(
     item: GraphicsCaptureItem,
     scale_factor: f64,
     deadline: Deadline,
-) -> Result<ImageBuffer, AdapterError> {
+    window: bool,
+) -> Result<ScreenshotCapture, AdapterError> {
     deadline.ensure_remaining()?;
     let size = item
         .Size()
@@ -107,13 +111,18 @@ fn capture_item(
     let stride = width
         .checked_mul(4)
         .ok_or_else(|| AdapterError::internal("modern capture stride overflowed"))?;
+    let blank_suspected = window.then(|| frame_appears_blank(&pixels, width, height));
     let png = encode_bgra_to_png(&pixels, width, height, stride, deadline)?;
-    Ok(ImageBuffer {
-        data: png,
-        format: ImageFormat::Png,
-        width,
-        height,
-        scale_factor,
+    Ok(ScreenshotCapture {
+        image: ImageBuffer {
+            data: png,
+            format: ImageFormat::Png,
+            width,
+            height,
+            scale_factor,
+        },
+        backend: window.then_some("wgc"),
+        blank_suspected,
     })
 }
 

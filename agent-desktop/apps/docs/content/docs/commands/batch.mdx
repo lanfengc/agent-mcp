@@ -6,6 +6,28 @@ description: Reference for batch, with the input format, limits, validation, sto
 
 `batch` runs a JSON array of commands in order, in one process. It is bounded, sequential, and non-atomic: a failed entry does not undo earlier ones. When to batch is in [Batching commands](/desktop/guides/batch).
 
+## One Windows window
+
+Use `desktop_act` with `window_id` and an array of `steps`. For the CLI,
+pass the array to `batch --target-window W --stop-on-error`. Use qualified
+refs from a fresh observation of that window. The following example checks
+the field after an edit. Replace both refs with the same live ref.
+
+```json
+{
+  "window_id": "w-123",
+  "steps": [
+    {"command": "set-value", "args": {"ref_id": "@s17:e1", "value": "Draft"}},
+    {"command": "wait", "args": {"element": "@s17:e1", "predicate": "value", "value": "Draft", "timeout": 3000}}
+  ]
+}
+```
+
+The tool checks the steps before sending input. It verifies the target at each
+step and stops on failure. Earlier steps stay in effect. Check the returned
+results before retrying. A successful wait verifies only its own condition.
+In ordinary mode, an input step can restore its minimized window. A click that needs physical input can briefly bring that window forward. Set `AGENT_DESKTOP_BACKGROUND_ONLY=1` to restrict the plan to background input. A read-only policy or command allowlist disables batch execution, including `desktop_act`.
+
 ## batch
 
 ```bash

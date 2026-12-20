@@ -44,10 +44,6 @@
         "to": "By default, tool invocations use the same config discovery and environment variables as the CLI."
       },
       {
-        "from": "--cdp <port|url>         # Connect via CDP; root WebSocket query slash is optional\n--auto-connect",
-        "to": "--cdp <port|url>         # Connect via CDP; root WebSocket query slash is optional\n--cdp-headers <json>     # Headers for --cdp discovery and WebSocket handshake (or AGENT_BROWSER_CDP_HEADERS env)\n--auto-connect"
-      },
-      {
         "from": "agent-browser network route <url> --body <json>  # Mock response",
         "to": "agent-browser network route <url> --body <json>  # Mock response\nagent-browser network route <url> --body <json> --allow-origin <origin>  # Mock readable cross-origin"
       },
@@ -104,14 +100,6 @@
         "to": "agent-browser type <sel> <text>       # Type without clearing"
       },
       {
-        "from": "agent-browser connect <port|url>      # Connect to browser via CDP",
-        "to": "agent-browser connect <port|url>      # Connect to a browser via CDP or Firefox BiDi"
-      },
-      {
-        "from": "--cdp <port|url>         # Connect via CDP; root WebSocket query slash is optional",
-        "to": "--cdp <port|url>         # Connect via CDP or Firefox WebDriver BiDi; Firefox accepts ?devtools=<port>"
-      },
-      {
         "from": "agent-browser click <sel> # Click element (--new-tab to open in new tab) agent-browser dblclick <sel> # Double-click",
         "to": "agent-browser click <sel> # Click element (--new-tab to open in new tab) agent-browser click <sel> --button right # Right-click (fires contextmenu) agent-browser click <sel> --modifiers control,shift # Hold keys during the click agent-browser dblclick <sel> # Double-click agent-browser dblclick <sel> --modifiers shift # Double-click with Shift held"
       },
@@ -138,6 +126,82 @@
       {
         "from": "not available with Safari or iOS WebDriver sessions",
         "to": "unavailable in Firefox BiDi sessions"
+      },
+      {
+        "from": "--content-boundaries     # Wrap page output in boundary markers for LLM safety\n--max-output <chars>     # Truncate page output to N characters",
+        "to": "--content-boundaries     # Wrap page output in boundary markers for LLM safety\n--observe                # Attach a delta snapshot after a bounded best-effort wait for the action's requests, plus network: and page error: lines (or AGENT_BROWSER_OBSERVE)\n--max-output <chars>     # Truncate page output to N characters"
+      },
+      {
+        "from": "--max-output <chars>     # Truncate page output to N characters\n--allowed-domains <list>",
+        "to": "--max-output <chars>     # Truncate page output to N characters\n--max-sessions <n>       # Refuse a new session daemon when n are running (0 = unlimited)\n--allowed-domains <list>"
+      },
+      {
+        "from": "agent-browser press <key>             # Press key (Enter, Tab, Control+a) (alias: key)",
+        "to": "agent-browser press <key>             # Press key (Enter, Tab, Control+a) (alias: key); dialogOpened: true if a dialog interrupts it"
+      },
+      {
+        "from": "agent-browser clipboard copy                      # Copy current selection (Ctrl+C)",
+        "to": "agent-browser clipboard copy                      # Copy current selection (Ctrl+C); dialogOpened: true if a dialog interrupts it"
+      },
+      {
+        "from": "agent-browser clipboard paste                     # Paste from clipboard (Ctrl+V)",
+        "to": "agent-browser clipboard paste                     # Paste from clipboard (Ctrl+V); dialogOpened: true if a dialog interrupts it"
+      },
+      {
+        "from": "agent-browser scroll <dir> [px]       # Scroll (up/down/left/right, --selector <sel>)",
+        "to": "agent-browser scroll <dir> [px]       # Scroll (up/down/left/right, --selector <sel>); reports the deltas that moved"
+      },
+      {
+        "from": "agent-browser state clear [name]      # Clear states for session name",
+        "to": "agent-browser state clear <name>      # Clear saved states for one restore key"
+      },
+      {
+        "from": "agent-browser state clear --all       # Clear all saved states",
+        "to": "agent-browser state clear --all       # Clear all saved states (bare `state clear` is an error)"
+      },
+      {
+        "from": "--cdp <port|url>         # Connect via CDP; root WebSocket query slash is optional\n--auto-connect",
+        "to": "--cdp <port|url>         # Connect via CDP; root WebSocket query slash is optional\n--cdp-headers <json>     # Headers for CDP discovery, WebSocket handshakes, and WebDriver HTTP requests; never cross-origin (or AGENT_BROWSER_CDP_HEADERS env)\n--capabilities <json>    # W3C WebDriver capabilities for a WebDriver server, such as Selenium Grid or Appium\n--auto-connect"
+      },
+      {
+        "from": "agent-browser connect <port|url>      # Connect to browser via CDP",
+        "to": "agent-browser connect <port|url>      # Connect via CDP, WebDriver BiDi, or WebDriver Classic"
+      },
+      {
+        "from": "--cdp <port|url>         # Connect via CDP; root WebSocket query slash is optional",
+        "to": "--cdp <port|url>         # Connect via CDP, WebDriver BiDi, or WebDriver Classic"
+      },
+      {
+        "from": "--hide-scrollbars <bool> # Hide native scrollbars in headless Chromium screenshots",
+        "to": "--hide-scrollbars <bool> # Hide native scrollbars in headless Chromium screenshots\n--smooth-scrolling <bool> # Keep smooth scrolling so scroll and scrollintoview animate (default: false; applies in place on an attached browser)"
+      },
+      {
+        "from": "screenshots, JavaScript eval, close, tab basics, and profile discovery",
+        "to": "screenshots, JavaScript eval, JavaScript dialog recovery, close, tab basics, and profile discovery"
+      },
+      {
+        "from": "agent-browser set offline [on|off]    # Toggle offline mode",
+        "to": "agent-browser set offline [on|off]    # Toggle offline mode; also blocks browser-initiated downloads on every tab, popup and iframe"
+      },
+      {
+        "from": "agent-browser set media [dark|light]  # Emulate color scheme (persists for session)",
+        "to": "agent-browser set media [dark|light] [reduced-motion]  # Emulate color scheme or reduced motion (persists for session)"
+      },
+      {
+        "from": "- `browser.provider`: use the plugin with `--provider <name>` to return a CDP WebSocket URL",
+        "to": "- `browser.provider`: use the plugin with `--provider <name>` to return a CDP, direct WebDriver BiDi, or HTTP WebDriver endpoint; `directPage: true` forces CDP, and provider `capabilities` apply to HTTP WebDriver sessions"
+      },
+      {
+        "from": "browser.provider: use the plugin with --provider <name> to return a CDP WebSocket URL",
+        "to": "browser.provider: use the plugin with --provider <name> to return a CDP, direct WebDriver BiDi, or HTTP WebDriver endpoint; directPage: true forces CDP, and provider capabilities apply to HTTP WebDriver sessions"
+      },
+      {
+        "from": "- `launch.mutate`: append local launch args, extensions, or init scripts before Chrome starts",
+        "to": "- `launch.mutate`: append local launch args, extensions, or init scripts before a local Chrome launch starts"
+      },
+      {
+        "from": "launch.mutate: append local launch args, extensions, or init scripts before Chrome starts",
+        "to": "launch.mutate: append local launch args, extensions, or init scripts before a local Chrome launch starts"
       }
     ],
     "/files": [
@@ -175,7 +239,7 @@
     "/configuration": [
       {
         "from": "`caCert` imports the supplied CA certificate or PEM bundle into an isolated NSS database for locally launched Chromium on Linux. Hostname, validity period, and unrelated CA verification remain enabled. The CA remains active when later commands omit it. Setting different certificate content or `clearCaCert: true` relaunches Chromium without restarting the daemon. `agent-browser install --with-deps` installs the required `certutil`; otherwise install `libnss3-tools` on Debian/Ubuntu or `nss-tools` on RPM Linux. This initial implementation does not support Chrome profiles, CDP attach, providers, Lightpanda, macOS, or Windows.",
-        "to": "`caCert` and `useSystemCa` apply to the CLI's own HTTPS requests. `read`, `install`, `upgrade`, and `doctor` make their own HTTPS requests and trust the built-in Mozilla roots by default. `--ca-cert` adds the CA to those requests, and `--use-system-ca` switches them to the operating system trust store, which already holds a CA deployed by MDM or an enterprise image. CA trust for a locally launched Chromium is not supported on Windows, so browser launch commands reject `--ca-cert`. `SSL_CERT_FILE` is used as a fallback CA file and is ignored with a warning when unusable. Neither option disables certificate or hostname verification. For `read`, a selection given on the command line stays in effect for the session until `close`, including across daemon restarts; `--no-ca-cert` or `--use-system-ca false` turns it off. `read` never launches or relaunches a browser because of these options. They do not yet change how agent-browser connects to a remote browser over `--cdp`, `--auto-connect`, or a provider."
+        "to": "`caCert` and `useSystemCa` apply to the CLI's own HTTPS requests on every platform. `read`, `install`, `upgrade`, `doctor`, and cloud provider API, cleanup, and CDP WebSocket connections trust the built-in Mozilla roots by default. On every platform, `--ca-cert` adds the CA to those requests, and `--use-system-ca` switches them to the operating system trust store, which already holds a CA deployed by MDM or an enterprise image. `SSL_CERT_FILE` is used as a fallback CA file and is ignored with a warning when unusable. Neither option disables certificate or hostname verification. For `read` and provider sessions, a selection given on the command line stays in effect for the session until `close`, including across daemon restarts; `--no-ca-cert` or `--use-system-ca false` turns it off. `read` never launches or relaunches a browser because of these options. With a provider, `--ca-cert` and `--use-system-ca` apply to the CLI and daemon connections to the provider and do not change the remote browser's own certificate trust. They do not yet change how agent-browser connects over `--cdp` or `--auto-connect`."
       },
       {
         "from": "Project-level plugin entries are appended after user-level entries. If two entries use the same name, agent-browser resolves the later entry, so a project can override a user default. `AGENT_BROWSER_PLUGINS` can replace config discovery with a JSON array using the same shape.",
@@ -357,7 +421,7 @@
       },
       {
         "from": "caCert imports the supplied CA certificate or PEM bundle into an isolated NSS database for locally launched Chromium on Linux. Hostname, validity period, and unrelated CA verification remain enabled. The CA remains active when later commands omit it. Setting different certificate content or clearCaCert: true relaunches Chromium without restarting the daemon. agent-browser install --with-deps installs the required certutil; otherwise install libnss3-tools on Debian/Ubuntu or nss-tools on RPM Linux. This initial implementation does not support Chrome profiles, CDP attach, providers, Lightpanda, macOS, or Windows.",
-        "to": "caCert and useSystemCa apply to the CLI's own HTTPS requests. read, install, upgrade, and doctor make their own HTTPS requests and trust the built-in Mozilla roots by default. --ca-cert adds the CA to those requests, and --use-system-ca switches them to the operating system trust store, which already holds a CA deployed by MDM or an enterprise image. CA trust for a locally launched Chromium is not supported on Windows, so browser launch commands reject --ca-cert. SSL_CERT_FILE is used as a fallback CA file and is ignored with a warning when unusable. Neither option disables certificate or hostname verification. For read, a selection given on the command line stays in effect for the session until close, including across daemon restarts; --no-ca-cert or --use-system-ca false turns it off. read never launches or relaunches a browser because of these options. They do not yet change how agent-browser connects to a remote browser over --cdp, --auto-connect, or a provider.",
+        "to": "caCert and useSystemCa apply to the CLI's own HTTPS requests on every platform. read, install, upgrade, doctor, and cloud provider API, cleanup, and CDP WebSocket connections trust the built-in Mozilla roots by default. On every platform, --ca-cert adds the CA to those requests, and --use-system-ca switches them to the operating system trust store, which already holds a CA deployed by MDM or an enterprise image. SSL_CERT_FILE is used as a fallback CA file and is ignored with a warning when unusable. Neither option disables certificate or hostname verification. For read and provider sessions, a selection given on the command line stays in effect for the session until close, including across daemon restarts; --no-ca-cert or --use-system-ca false turns it off. read never launches or relaunches a browser because of these options. With a provider, --ca-cert and --use-system-ca apply to the CLI and daemon connections to the provider and do not change the remote browser's own certificate trust. They do not yet change how agent-browser connects over --cdp or --auto-connect.",
         "only": "content"
       },
       {
@@ -414,6 +478,22 @@
         "from": "Default iOS device UDID for the ios provider.",
         "to": "",
         "only": "content"
+      },
+      {
+        "from": "This applies to boolean flags such as `--headed`, `--debug`, `--json`, `--ignore-https-errors`, `--allow-file-access`, `--hide-scrollbars`, `--auto-connect`, `--annotate`, `--content-boundaries`, `--confirm-interactive`, and `--no-auto-dialog`.",
+        "to": "This applies to boolean flags such as `--headed`, `--debug`, `--json`, `--ignore-https-errors`, `--allow-file-access`, `--hide-scrollbars`, `--smooth-scrolling`, `--auto-connect`, `--annotate`, `--content-boundaries`, `--confirm-interactive`, and `--no-auto-dialog`."
+      },
+      {
+        "from": "This applies to boolean flags such as --headed, --debug, --json, --ignore-https-errors, --allow-file-access, --hide-scrollbars, --auto-connect, --annotate, --content-boundaries, --confirm-interactive, and --no-auto-dialog.",
+        "to": "This applies to boolean flags such as --headed, --debug, --json, --ignore-https-errors, --allow-file-access, --hide-scrollbars, --smooth-scrolling, --auto-connect, --annotate, --content-boundaries, --confirm-interactive, and --no-auto-dialog."
+      },
+      {
+        "from": "    <tr><td><code>AGENT_BROWSER_CDP</code></td><td>Connect the daemon to a CDP port or WebSocket URL.</td><td>(none)</td></tr>",
+        "to": "    <tr><td><code>AGENT_BROWSER_CDP</code></td><td>Connect the daemon to a CDP, WebDriver BiDi, or WebDriver Classic endpoint given as a port, HTTP(S) URL, or WebSocket URL. A bare port maps to <code>{\"http://127.0.0.1:{port}/\"}</code>.</td><td>(none)</td></tr>"
+      },
+      {
+        "from": "Connect the daemon to a CDP port or WebSocket URL.",
+        "to": "Connect the daemon to a CDP, WebDriver BiDi, or WebDriver Classic endpoint given as a port, HTTP(S) URL, or WebSocket URL. A bare port maps to http://127.0.0.1:{port}/."
       }
     ],
     "/plugins": [
@@ -424,6 +504,22 @@
       {
         "from": "plugin add writes ./agent-browser.json by default. Use --global to write ~/.agent-browser/config.json instead.",
         "to": "plugin add writes ~/.agent-browser/config.json by default. Use --project to write ./agent-browser.json instead (only used with --config)."
+      },
+      {
+        "from": "Core integrations suppress plugin-provided error text in user-facing errors to reduce accidental secret exposure. Generic `plugin run` keeps plugin error text because it is a developer-facing command.",
+        "to": "Core integrations suppress plugin-provided error text in user-facing errors to reduce accidental secret exposure. A credential plugin that answers `success: false` may opt in to one public message with `userMessage`: a trimmed, non-empty string of at most 240 characters with no control, bidi, or line-separator characters. Raw `error` text and plugin stderr stay redacted. Generic `plugin run` keeps plugin error text because it is a developer-facing command."
+      },
+      {
+        "from": "Core integrations suppress plugin-provided error text in user-facing errors to reduce accidental secret exposure. Generic plugin run keeps plugin error text because it is a developer-facing command.",
+        "to": "Core integrations suppress plugin-provided error text in user-facing errors to reduce accidental secret exposure. A credential plugin that answers success: false may opt in to one public message with userMessage: a trimmed, non-empty string of at most 240 characters with no control, bidi, or line-separator characters. Raw error text and plugin stderr stay redacted. Generic plugin run keeps plugin error text because it is a developer-facing command."
+      },
+      {
+        "from": "A browser provider plugin receives `browser.launch` and returns a CDP URL:",
+        "to": "A browser provider plugin receives `browser.launch` and returns a browser endpoint:"
+      },
+      {
+        "from": "A browser provider plugin receives browser.launch and returns a CDP URL:",
+        "to": "A browser provider plugin receives browser.launch and returns a browser endpoint:"
       }
     ],
     "/security": [
@@ -459,6 +555,14 @@
         "from": "File permissions are enforced on both Unix (chmod 600/700) and Windows (icacls restricted to the current user) to prevent other users from reading encryption keys or auth profiles.",
         "to": "Encryption keys and auth profiles are stored under the user profile and inherit its per-user access rules; agent-browser does not set an explicit ACL.",
         "only": "content"
+      },
+      {
+        "from": "No-navigation mode requires an existing active top-level HTTP(S) page. It compares the page origin with the effective credential URL by scheme, host, and effective port before either credential is filled, and rechecks before each credential-bearing fill. Paths, queries, and fragments may differ. The flag suppresses only the initial navigation; selector waits, fills, the submit click, and submit-triggered navigation remain enabled. A command-level `--url` takes precedence over profile or provider URL metadata and becomes the origin constraint.",
+        "to": "`auth login` checks the origin in both modes. Default navigation compares the loaded page origin with the effective credential URL by scheme, host, and effective port before either credential is filled, and `--no-navigate` applies the same check to the existing active top-level HTTP(S) page. Both recheck the origin before each credential-bearing fill. Paths, queries, and fragments may differ. `--no-navigate` suppresses only the initial navigation; selector waits, fills, the submit click, and submit-triggered navigation remain enabled. A command-level `--url` takes precedence over profile or provider URL metadata and becomes the origin constraint."
+      },
+      {
+        "from": "No-navigation mode requires an existing active top-level HTTP(S) page. It compares the page origin with the effective credential URL by scheme, host, and effective port before either credential is filled, and rechecks before each credential-bearing fill. Paths, queries, and fragments may differ. The flag suppresses only the initial navigation; selector waits, fills, the submit click, and submit-triggered navigation remain enabled. A command-level --url takes precedence over profile or provider URL metadata and becomes the origin constraint.",
+        "to": "auth login checks the origin in both modes. Default navigation compares the loaded page origin with the effective credential URL by scheme, host, and effective port before either credential is filled, and --no-navigate applies the same check to the existing active top-level HTTP(S) page. Both recheck the origin before each credential-bearing fill. Paths, queries, and fragments may differ. --no-navigate suppresses only the initial navigation; selector waits, fills, the submit click, and submit-triggered navigation remain enabled. A command-level --url takes precedence over profile or provider URL metadata and becomes the origin constraint."
       }
     ],
     "/init-scripts": [
@@ -530,15 +634,39 @@
       },
       {
         "from": "    <tr><td><code>{\"--cdp <port|url>\"}</code></td><td>CDP connection (port or WebSocket URL)</td></tr>",
-        "to": "    <tr><td><code>--cdp &lt;port|url&gt;</code></td><td>CDP or Firefox WebDriver BiDi connection (port or WebSocket URL; Firefox accepts <code>?devtools=&lt;port&gt;</code>)</td></tr>"
+        "to": "    <tr><td><code>--cdp &lt;port|url&gt;</code></td><td>CDP, WebDriver BiDi, or WebDriver Classic connection (port, <code>http(s)</code> URL, or WebSocket URL)</td></tr>"
       },
       {
         "from": "CDP connection (port or WebSocket URL)",
-        "to": "CDP or Firefox WebDriver BiDi connection (port or WebSocket URL; Firefox accepts ?devtools=<port>)"
+        "to": "CDP, WebDriver BiDi, or WebDriver Classic connection (port, http(s) URL, or WebSocket URL)"
       },
       {
         "from": "Pin the session to its bound tab (strict tab binding)",
-        "to": "Pin the session to its bound tab (CDP only; Firefox attach rejects it)"
+        "to": "Pin the session to its bound tab (CDP, owned Firefox/BiDi and local Classic launches; rejected on attached external BiDi or WebDriver sessions)"
+      },
+      {
+        "from": "The `--cdp` flag accepts either:",
+        "to": "The `--cdp` flag and `connect` accept:"
+      },
+      {
+        "from": "The --cdp flag accepts either:",
+        "to": "The --cdp flag and connect accept:"
+      },
+      {
+        "from": "- A port number (e.g., `9222`) for local connections via `http://localhost:{port}`",
+        "to": "- A port number (e.g., `9222`), which maps to `http://127.0.0.1:{port}/`"
+      },
+      {
+        "from": "A port number (e.g., 9222) for local connections via http://localhost:{port}",
+        "to": "A port number (e.g., 9222), which maps to http://127.0.0.1:{port}/"
+      },
+      {
+        "from": "- A full WebSocket URL (e.g., `wss://...` or `ws://...`) for remote browser services",
+        "to": "- An `http://` or `https://` URL\n- A WebSocket URL (`ws://` or `wss://`) for remote browser services"
+      },
+      {
+        "from": "A full WebSocket URL (e.g., wss://... or ws://...) for remote browser services",
+        "to": "A WebSocket URL (ws:// or wss://) for remote browser services"
       }
     ],
     "/engines/chrome": [
@@ -793,6 +921,26 @@
         "from": "When --restore or another restore key is configured, state is saved when the browser closes (explicit close, idle timeout, or daemon shutdown) and also periodically while the browser is open, so a browser window you close by hand still leaves a recent save behind. A session ID by itself does not enable state saving; without a restore key, shutdown discards open tabs and any browser state that a persistent profile does not hold. Periodic autosave waits for commands to settle, then saves at most once per AGENT_BROWSER_AUTOSAVE_INTERVAL_MS (default 30000; set to 0 to save only on close). Idle sessions with configured persistence keep saving on the same interval, so changes the page makes on its own (token refreshes, background requests) are captured too. The daemon exits after one hour without commands or dashboard input by default; --idle-timeout <time> or AGENT_BROWSER_IDLE_TIMEOUT_MS tunes this, and 0 disables it. Headed and user-attached browsers are exempt from the default timeout; provider-owned cloud browsers are not. State saving respects the --restore-save policy.",
         "to": "When --restore or another restore key is configured, state is saved when the browser closes (explicit close, idle timeout, or daemon shutdown) and also periodically while the browser is open, so a browser window you close by hand still leaves a recent save behind. A session ID by itself does not enable state saving; without a restore key, shutdown discards open tabs and any browser state that a persistent profile does not hold. Local Chrome launches use a persistent profile per session by default. Periodic autosave waits for commands to settle, then saves at most once per AGENT_BROWSER_AUTOSAVE_INTERVAL_MS (default 30000; set to 0 to save only on close). Idle sessions with configured persistence keep saving on the same interval, so changes the page makes on its own (token refreshes, background requests) are captured too. The daemon exits after one hour without commands or dashboard input by default; --idle-timeout <time> or AGENT_BROWSER_IDLE_TIMEOUT_MS tunes this, and 0 disables it. Headed and user-attached browsers are exempt from the default timeout; provider-owned cloud browsers are not. State saving respects the --restore-save policy. A changed restore key saves the running browser under the key it ran with before the relaunch. close saves under the key currently in force, and a failed launch puts the previous key, save policy and checks back together. Firefox auto-saves include active iframe origins and retain earlier saved origins they cannot read. Explicit state save overwrites its target.",
         "only": "content"
+      },
+      {
+        "from": "State files are stored in",
+        "to": "Automatically saved state files are stored in"
+      },
+      {
+        "from": "sessions/` and automatically loaded",
+        "to": "sessions/` as `v2@.<restore-key>.<session-id>.json` and automatically loaded"
+      },
+      {
+        "from": "sessions/ and automatically loaded",
+        "to": "sessions/ as v2@.<restore-key>.<session-id>.json and automatically loaded"
+      },
+      {
+        "from": "agent-browser state show my-session-default.json",
+        "to": "agent-browser state show ~/.agent-browser/sessions/v2@.my-session.default.json"
+      },
+      {
+        "from": "# Clear states for a specific session name",
+        "to": "# Clear states for a specific restore key"
       }
     ],
     "/skills": [
@@ -1237,7 +1385,7 @@
       },
       {
         "from": "The `snapshot` command returns a compact accessibility tree with refs for element interaction.\n\n## Options\n\nFilter output to reduce size:\n\n```bash\nagent-browser snapshot                    # Full accessibility tree\nagent-browser snapshot -i                 # Interactive elements only (recommended)\nagent-browser snapshot -c                 # Compact (remove empty elements)\nagent-browser snapshot -d 3               # Limit depth to 3 levels\nagent-browser snapshot -s \"#main\"         # Scope to CSS selector\nagent-browser snapshot -i -c -d 5         # Combine options\n```\n\n<table>\n  <thead>\n    <tr><th>Option</th><th>Description</th></tr>\n  </thead>\n  <tbody>\n    <tr><td><code>-i, --interactive</code></td><td>Only interactive elements (buttons, links, inputs)</td></tr>\n    <tr><td><code>-u, --urls</code></td><td>Include href URLs for link elements</td></tr>\n    <tr><td><code>-c, --compact</code></td><td>Remove empty structural elements</td></tr>\n    <tr><td><code>-d, --depth</code></td><td>Limit tree depth</td></tr>\n    <tr><td><code>-s, --selector</code></td><td>Scope to CSS selector (every match)</td></tr>\n  </tbody>\n</table>\n\n## Output format\n\nThe default text output is compact and AI-friendly:\n\n```bash\nagent-browser snapshot -i\n# Output:\n# @e1 [heading] \"Example Domain\" [level=1]\n# @e2 [button] \"Submit\"\n# @e3 [input type=\"email\"] placeholder=\"Email\"\n# @e4 [link] \"Learn more\"\n```\n\n## Using refs\n\nRefs from the snapshot map directly to commands:\n\n```bash\nagent-browser click @e2      # Click the Submit button\nagent-browser fill @e3 \"a@b.com\"  # Fill the email input\nagent-browser get text @e1        # Get heading text\n```\n\n## Ref lifecycle\n\nSurviving DOM elements retain their refs across snapshots and same-document updates. Replacing an element or navigating its page or iframe invalidates its refs without recycling IDs. Virtual accessibility nodes have snapshot-local refs. Using a ref issued for a document that has since been replaced, in the page or in its iframe (for example by a click that loads a new page), fails with \"Ref @eN is from a document that is no longer loaded\". A snapshot taken while the document is being replaced fails with \"The document changed while the snapshot was being captured\"; run it again. Re-snapshot after interactions to observe changes, and always after navigation:\n\n```bash\nagent-browser click @e4      # Navigates to new page\nagent-browser snapshot -i    # Get fresh refs\nagent-browser click @e8      # Use a ref from the new snapshot\n```\n\n## Annotated screenshots\n\nFor visual context alongside text snapshots, use `screenshot --annotate` to overlay numbered labels on interactive elements. Each label `[N]` maps to ref `@eN`:\n\nIn native mode, annotated screenshots currently work on the CDP-backed browser path (Chromium/Lightpanda). The Safari/WebDriver backend does not yet support `--annotate`.\n\n```bash\nagent-browser screenshot --annotate ./page.png\n# -> Screenshot saved to ./page.png\n#    [1] @e1 button \"Submit\"\n#    [2] @e2 link \"Home\"\n#    [3] @e3 textbox \"Email\"\nagent-browser click @e2\n```\n\nHeadless Chromium screenshots hide native scrollbars for consistent image output. Pass `--hide-scrollbars false` when launching to keep native scrollbars visible.\n\nAnnotated screenshots also cache refs, so you can interact with elements immediately. This is useful when the text snapshot is insufficient for unlabeled icons, canvas content, or visual layout verification.\n\n## Iframes\n\nSnapshots automatically detect and inline iframe content. Each `Iframe` node in the main frame is resolved and its child accessibility tree is included directly beneath it. Refs assigned to elements inside iframes carry frame context, so interactions work without switching frames first.\n\n```bash\nagent-browser snapshot -i\n# @e1 [heading] \"Checkout\"\n# @e2 [Iframe] \"payment-frame\"\n#   @e3 [input] \"Card number\"\n#   @e4 [button] \"Pay\"\n\nagent-browser fill @e3 \"4111111111111111\"\nagent-browser click @e4\n```\n\nNested iframes are expanded up to 4 levels deep. Cross-origin iframes that block accessibility tree access and empty iframes are silently omitted.\n\nTo scope a snapshot to a single iframe, switch into it first:\n\n```bash\nagent-browser frame @e2\nagent-browser snapshot -i       # Only elements inside that iframe\nagent-browser frame main        # Return to main frame\n```\n\n## Best practices\n\n1. Use `-i` to reduce output to actionable elements\n2. Re-snapshot after page changes to get updated refs\n3. Scope with `-s` for specific page sections\n4. Use `-d` to limit depth on complex pages\n5. Use `screenshot --annotate` when visual context is needed alongside refs\n\n## JSON output\n\nFor programmatic parsing in scripts:\n\n```bash\nagent-browser snapshot --json\n# {\"success\":true,\"data\":{\"snapshot\":\"...\",\"refs\":{\"e1\":{\"role\":\"heading\",\"name\":\"Title\"},...}}}\n```",
-        "to": "The `snapshot` command returns a compact accessibility tree with refs for element interaction.\r\n\r\n## Options\r\n\r\nFilter output to reduce size:\r\n\r\nCompact snapshots (`-c`) keep visible text, status text, and their direct ancestors. Empty sibling branches are removed. Interactive snapshots (`-i`) filter out noninteractive content. MCP snapshots default to interactive; set `interactive: false` to retain visible text and status text.\r\n\r\n```bash\r\nagent-browser snapshot                    # Full accessibility tree\r\nagent-browser snapshot -i                 # Interactive elements only (recommended)\r\nagent-browser snapshot -c                 # Compact (remove empty elements)\r\nagent-browser snapshot -d 3               # Limit depth to 3 levels\r\nagent-browser snapshot -s \"#main\"         # Scope to CSS selector\r\nagent-browser snapshot -i -c -d 5         # Combine options\r\n```\r\n\r\n<table>\r\n  <thead>\r\n    <tr><th>Option</th><th>Description</th></tr>\r\n  </thead>\r\n  <tbody>\r\n    <tr><td><code>-i, --interactive</code></td><td>Only interactive elements (buttons, links, inputs)</td></tr>\r\n    <tr><td><code>-u, --urls</code></td><td>Include href URLs for link elements</td></tr>\r\n    <tr><td><code>-c, --compact</code></td><td>Remove empty structural elements</td></tr>\r\n    <tr><td><code>-d, --depth</code></td><td>Limit tree depth</td></tr>\r\n    <tr><td><code>-s, --selector</code></td><td>Scope to CSS selector (every match)</td></tr>\r\n  </tbody>\r\n</table>\r\n\r\n## Output format\r\n\r\nThe default text output is compact and AI-friendly:\r\n\r\n```bash\r\nagent-browser snapshot -i\r\n# Output:\r\n# @e1 [heading] \"Example Domain\" [level=1]\r\n# @e2 [button] \"Submit\"\r\n# @e3 [input type=\"email\"] placeholder=\"Email\"\r\n# @e4 [link] \"Learn more\"\r\n```\r\n\r\n## Control hints\r\n\r\nControls whose accessible name is empty, or shared with another ref in the same snapshot, carry a hint read from the DOM after the ref. Refs themselves are unchanged:\r\n\r\n```bash\r\nagent-browser snapshot -i\r\n# - link [ref=e1] hint=\"img:cart\"\r\n# - button [ref=e2] hint=\"icon:icon-trash; in:Blue mug\"\r\n# - button [ref=e3] hint=\"icon:fa-heart; in:Blue mug\"\r\n# - button [ref=e4] hint=\"img:pencil; id:edit-btn; in:Blue mug\"\r\n# - textbox \"Email\" [ref=e5] hint=\"name:login-email\"\r\n# - textbox \"Email\" [ref=e6] hint=\"name:newsletter-email\"\r\n```\r\n\r\nParts are joined with `; ` in this order, and each appears only when it is found:\r\n\r\n<table>\r\n  <thead>\r\n    <tr><th>Part</th><th>Source</th></tr>\r\n  </thead>\r\n  <tbody>\r\n    <tr><td><code>icon:</code></td><td>SVG sprite id from <code>&lt;use href=\"#...\"&gt;</code>, the <code>&lt;svg&gt;</code> <code>id</code> or <code>data-icon</code>, or an icon library class such as <code>lucide-trash</code> or <code>fa-heart</code></td></tr>\r\n    <tr><td><code>img:</code></td><td>File name of an image inside the control, without the extension</td></tr>\r\n    <tr><td><code>data-testid:</code>, <code>name:</code>, <code>id:</code></td><td>The first of those attributes set on the control, skipping values that look auto-generated</td></tr>\r\n    <tr><td><code>in:</code></td><td>Text of the nearest table row, list item, or article around the control</td></tr>\r\n  </tbody>\r\n</table>\r\n\r\nHints are on by default in every snapshot mode. In `--json` output the hint sits in the `snapshot` text and the `refs` map keeps its empty `name`. Iframe refs never get a hint.\r\n\r\nA hint is not the accessible name. `find role <role> --name` and stale-ref recovery match on the name only, so act on these elements by ref. A control with no name and nothing to read still prints with no hint.\r\n\r\n## Using refs\r\n\r\nRefs from the snapshot map directly to commands:\r\n\r\n```bash\r\nagent-browser click @e2      # Click the Submit button\r\nagent-browser fill @e3 \"a@b.com\"  # Fill the email input\r\nagent-browser get text @e1        # Get heading text\r\n```\r\n\r\n## Ref lifecycle\r\n\r\nSurviving DOM elements retain their refs across snapshots and same-document updates. Replacing an element or navigating its page or iframe invalidates its refs without recycling IDs. Virtual accessibility nodes have snapshot-local refs. Using a ref issued for a document that has since been replaced, in the page or in its iframe (for example by a click that loads a new page), fails with \"Ref @eN is from a document that is no longer loaded\". A snapshot taken while the document is being replaced fails with \"The document changed while the snapshot was being captured\"; run it again. Re-snapshot after interactions to observe changes, and always after navigation:\r\n\r\n```bash\r\nagent-browser click @e4      # Navigates to new page\r\nagent-browser snapshot -i    # Get fresh refs\r\nagent-browser click @e8      # Use a ref from the new snapshot\r\n```\r\n\r\nA ref keeps pointing at its DOM node while that node exists. If the node was replaced, agent-browser falls back to the one element with the same role and name, but only when the ref was unique in its snapshot. When duplicates make the match ambiguous, the action fails without acting. Run `snapshot` again and use a fresh ref.\r\n\r\nIf a snapshot fails because its scope matches nothing, you can still use refs from the last successful snapshot as long as the document has not changed.\r\n\r\n## Annotated screenshots\r\n\r\nFor visual context alongside text snapshots, use `screenshot --annotate` to overlay numbered labels on interactive elements. Each label `[N]` maps to ref `@eN`:\r\n\r\nAnnotated screenshots are available in CDP-backed browser sessions and Firefox sessions.\r\n\r\n```bash\r\nagent-browser screenshot --annotate ./page.png\r\n# -> Screenshot saved to ./page.png\r\n#    [1] @e1 button \"Submit\"\r\n#    [2] @e2 link \"Home\"\r\n#    [3] @e3 textbox \"Email\"\r\nagent-browser click @e2\r\n```\r\n\r\nHeadless Chromium screenshots hide native scrollbars for consistent image output. Pass `--hide-scrollbars false` when launching to keep native scrollbars visible.\r\n\r\nAnnotated screenshots also cache refs, so you can interact with elements immediately. This is useful when the text snapshot is insufficient for unlabeled icons, canvas content, or visual layout verification.\r\n\r\nIf an annotated capture fails, the previous refs stay in place as long as the document has not changed.\r\n\r\n## Iframes\r\n\r\nPresentational iframes use the same `Iframe` role for snapshots and stale-ref recovery.\r\n\r\nSnapshots automatically detect and inline iframe content. Each `Iframe` node in the main frame is resolved and its child accessibility tree is included directly beneath it. Refs assigned to elements inside iframes carry frame context, so interactions work without switching frames first.\r\n\r\n```bash\r\nagent-browser snapshot -i\r\n# @e1 [heading] \"Checkout\"\r\n# @e2 [Iframe] \"payment-frame\"\r\n#   @e3 [input] \"Card number\"\r\n#   @e4 [button] \"Pay\"\r\n\r\nagent-browser fill @e3 \"4111111111111111\"\r\nagent-browser click @e4\r\n```\r\n\r\nNested iframes are expanded up to 4 levels deep. Cross-origin iframes that block accessibility tree access and empty iframes are silently omitted.\r\n\r\nA cross-origin frame can still share the page's renderer process, for example two ports on the same host. That frame has no CDP session of its own, so agent-browser takes the ref's press point from the browser's own box geometry, which stays correct across origin boundaries, frame nesting, and transformed frames. The browser then names the element and frame that would receive that exact point, and the click is refused unless the receiver is the ref itself, an element inside it, a label for it, or the frame the ref embeds.\r\n\r\nTo scope a snapshot to a single iframe, switch into it first:\r\n\r\n```bash\r\nagent-browser frame @e2\r\nagent-browser snapshot -i       # Only elements inside that iframe\r\nagent-browser frame main        # Return to main frame\r\n```\r\n\r\n## Best practices\r\n\r\n1. Use `-i` to reduce output to actionable elements\r\n2. Re-snapshot after page changes to get updated refs\r\n3. Scope with `-s` for specific page sections\r\n4. Use `-d` to limit depth on complex pages\r\n5. Use `screenshot --annotate` when visual context is needed alongside refs\r\n\r\n## JSON output\r\n\r\nFor programmatic parsing in scripts:\r\n\r\n```bash\r\nagent-browser snapshot --json\r\n# {\"success\":true,\"data\":{\"snapshot\":\"...\",\"refs\":{\"e1\":{\"role\":\"heading\",\"name\":\"Title\"},...}}}\r\n```\r",
+        "to": "The `snapshot` command returns a compact accessibility tree with refs for element interaction.\n\n## Options\n\nFilter output to reduce size:\n\nCompact snapshots (`-c`) keep visible text, status text, and their direct ancestors. Empty sibling branches are removed. Interactive snapshots (`-i`) filter out noninteractive content. MCP snapshots default to interactive; set `interactive: false` to retain visible text and status text.\n\n```bash\nagent-browser snapshot                    # Full accessibility tree\nagent-browser snapshot -i                 # Interactive elements only (recommended)\nagent-browser snapshot -c                 # Compact (remove empty elements)\nagent-browser snapshot -d 3               # Limit depth to 3 levels\nagent-browser snapshot -s \"#main\"         # Scope to CSS selector\nagent-browser snapshot -i -c -d 5         # Combine options\n```\n\n<table>\n  <thead>\n    <tr><th>Option</th><th>Description</th></tr>\n  </thead>\n  <tbody>\n    <tr><td><code>-i, --interactive</code></td><td>Only interactive elements (buttons, links, inputs)</td></tr>\n    <tr><td><code>-u, --urls</code></td><td>Include href URLs for link elements</td></tr>\n    <tr><td><code>-c, --compact</code></td><td>Remove empty structural elements</td></tr>\n    <tr><td><code>-d, --depth</code></td><td>Limit tree depth</td></tr>\n    <tr><td><code>-s, --selector</code></td><td>Scope to CSS selector (every match)</td></tr>\n  </tbody>\n</table>\n\n## Output format\n\nThe default text output is compact and AI-friendly:\n\n```bash\nagent-browser snapshot -i\n# Output:\n# @e1 [heading] \"Example Domain\" [level=1]\n# @e2 [button] \"Submit\"\n# @e3 [input type=\"email\"] placeholder=\"Email\"\n# @e4 [link] \"Learn more\"\n```\n\n## Control hints\n\nControls whose accessible name is empty, or shared with another ref in the same snapshot, carry a hint read from the DOM after the ref. Refs themselves are unchanged:\n\n```bash\nagent-browser snapshot -i\n# - link [ref=e1] hint=\"img:cart\"\n# - button [ref=e2] hint=\"icon:icon-trash; in:Blue mug\"\n# - button [ref=e3] hint=\"icon:fa-heart; in:Blue mug\"\n# - button [ref=e4] hint=\"img:pencil; id:edit-btn; in:Blue mug\"\n# - textbox \"Email\" [ref=e5] hint=\"name:login-email\"\n# - textbox \"Email\" [ref=e6] hint=\"name:newsletter-email\"\n```\n\nParts are joined with `; ` in this order, and each appears only when it is found:\n\n<table>\n  <thead>\n    <tr><th>Part</th><th>Source</th></tr>\n  </thead>\n  <tbody>\n    <tr><td><code>icon:</code></td><td>SVG sprite id from <code>&lt;use href=\"#...\"&gt;</code>, the <code>&lt;svg&gt;</code> <code>id</code> or <code>data-icon</code>, or an icon library class such as <code>lucide-trash</code> or <code>fa-heart</code></td></tr>\n    <tr><td><code>img:</code></td><td>File name of an image inside the control, without the extension</td></tr>\n    <tr><td><code>data-testid:</code>, <code>name:</code>, <code>id:</code></td><td>The first of those attributes set on the control, skipping values that look auto-generated</td></tr>\n    <tr><td><code>in:</code></td><td>Text of the nearest table row, list item, or article around the control</td></tr>\n  </tbody>\n</table>\n\nHints are on by default in every snapshot mode. In `--json` output the hint sits in the `snapshot` text and the `refs` map keeps its empty `name`. Iframe refs never get a hint.\n\nA hint is not the accessible name. `find role <role> --name` and stale-ref recovery match on the name only, so act on these elements by ref. A control with no name and nothing to read still prints with no hint.\n\n## Using refs\n\nRefs from the snapshot map directly to commands:\n\n```bash\nagent-browser click @e2      # Click the Submit button\nagent-browser fill @e3 \"a@b.com\"  # Fill the email input\nagent-browser get text @e1        # Get heading text\n```\n\n## Ref lifecycle\n\nSurviving DOM elements retain their refs across snapshots and same-document updates. Replacing an element or navigating its page or iframe invalidates its refs without recycling IDs. Virtual accessibility nodes have snapshot-local refs. Using a ref issued for a document that has since been replaced, in the page or in its iframe (for example by a click that loads a new page), fails with \"Ref @eN is from a document that is no longer loaded\". A snapshot taken while the document is being replaced fails with \"The document changed while the snapshot was being captured\"; run it again. Re-snapshot after interactions to observe changes, and always after navigation:\n\n```bash\nagent-browser click @e4      # Navigates to new page\nagent-browser snapshot -i    # Get fresh refs\nagent-browser click @e8      # Use a ref from the new snapshot\n```\n\nA ref keeps pointing at its DOM node while that node exists. If the node was replaced, agent-browser falls back to the one element with the same role and name, but only when the ref was unique in its snapshot. When duplicates make the match ambiguous, the action fails without acting. Run `snapshot` again and use a fresh ref.\n\nIf a snapshot fails because its scope matches nothing, you can still use refs from the last successful snapshot as long as the document has not changed.\n\n## Annotated screenshots\n\nFor visual context alongside text snapshots, use `screenshot --annotate` to overlay numbered labels on interactive elements. Each label `[N]` maps to ref `@eN`:\n\nAnnotated screenshots are available in CDP-backed browser sessions and Firefox sessions.\n\n```bash\nagent-browser screenshot --annotate ./page.png\n# -> Screenshot saved to ./page.png\n#    [1] @e1 button \"Submit\"\n#    [2] @e2 link \"Home\"\n#    [3] @e3 textbox \"Email\"\nagent-browser click @e2\n```\n\nHeadless Chromium screenshots hide native scrollbars for consistent image output. Pass `--hide-scrollbars false` when launching to keep native scrollbars visible.\n\nAnnotated screenshots also cache refs, so you can interact with elements immediately. This is useful when the text snapshot is insufficient for unlabeled icons, canvas content, or visual layout verification.\n\nIf an annotated capture fails, the previous refs stay in place as long as the document has not changed.\n\n## Iframes\n\nPresentational iframes use the same `Iframe` role for snapshots and stale-ref recovery.\n\nSnapshots automatically detect and inline iframe content. Each `Iframe` node in the main frame is resolved and its child accessibility tree is included directly beneath it. Refs assigned to elements inside iframes carry frame context, so interactions work without switching frames first.\n\n```bash\nagent-browser snapshot -i\n# @e1 [heading] \"Checkout\"\n# @e2 [Iframe] \"payment-frame\"\n#   @e3 [input] \"Card number\"\n#   @e4 [button] \"Pay\"\n\nagent-browser fill @e3 \"4111111111111111\"\nagent-browser click @e4\n```\n\nNested iframes are expanded up to 4 levels deep. Cross-origin iframes that block accessibility tree access and empty iframes are silently omitted.\n\nA cross-origin frame can still share the page's renderer process, for example two ports on the same host. That frame has no CDP session of its own, so agent-browser takes the ref's press point from the browser's own box geometry, which stays correct across origin boundaries, frame nesting, and transformed frames. The browser then names the element and frame that would receive that exact point, and the click is refused unless the receiver is the ref itself, an element inside it, a label for it, or the frame the ref embeds.\n\nTo scope a snapshot to a single iframe, switch into it first:\n\n```bash\nagent-browser frame @e2\nagent-browser snapshot -i       # Only elements inside that iframe\nagent-browser frame main        # Return to main frame\n```\n\n## Best practices\n\n1. Use `-i` to reduce output to actionable elements\n2. Re-snapshot after page changes to get updated refs\n3. Scope with `-s` for specific page sections\n4. Use `-d` to limit depth on complex pages\n5. Use `screenshot --annotate` when visual context is needed alongside refs\n\n## JSON output\n\nFor programmatic parsing in scripts:\n\n```bash\nagent-browser snapshot --json\n# {\"success\":true,\"data\":{\"snapshot\":\"...\",\"refs\":{\"e1\":{\"role\":\"heading\",\"name\":\"Title\"},...}}}\n```",
         "only": "markdown"
       },
       {
@@ -1345,13 +1493,23 @@
         "from": "brew install ffmpeg # macOS sudo apt install ffmpeg # Debian/Ubuntu agent-browser doctor # reports ffmpeg and its encoders under \"Recording\"",
         "to": "winget install --id Gyan.FFmpeg agent-browser doctor # reports ffmpeg and its encoders under \"Recording\"",
         "only": "content"
+      },
+      {
+        "from": "`record stop` reports `frames` written to the file and distinct `capturedFrames` received from Chrome.",
+        "to": "`record stop` reports `frames` written to the file, distinct `capturedFrames` received from Chrome, and `lateFrames`. When a busy machine stalls the encoder, the video holds the last image through the stall instead of failing the take, and `lateFrames` counts the frames written more than 500 ms after their slot."
+      },
+      {
+        "from": "record stop reports frames written to the file and distinct capturedFrames received from Chrome.",
+        "to": "record stop reports frames written to the file, distinct capturedFrames received from Chrome, and lateFrames. When a busy machine stalls the encoder, the video holds the last image through the stall instead of failing the take, and lateFrames counts the frames written more than 500 ms after their slot."
       }
-    ]
+    ],
+    "/eve": [],
+    "/native-mode": []
   },
   "resources": {
     "/schema.json": {
-      "size": 10233,
-      "sha256": "635ee6a8c9c12e75a3d942ee750fe0221ac3e39fe42dfd5b783a2a64bf3aeb50"
+      "size": 10980,
+      "sha256": "bb8714f9b56a728ce102d043200ee73c96c440c3c5fc4d429ff1490b1132f894"
     }
   }
 }

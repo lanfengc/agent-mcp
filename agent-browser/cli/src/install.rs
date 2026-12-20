@@ -554,23 +554,47 @@ mod tests {
 
     #[test]
     fn download_bytes_connection_refused_includes_details() {
-        // Use a port that nothing is listening on
+        // Bind and release an ephemeral loopback port so nothing listens on it.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+
+        let probe = std::net::TcpStream::connect(addr).unwrap_err();
+        assert_eq!(probe.kind(), std::io::ErrorKind::ConnectionRefused);
+        let os_code = probe
+            .raw_os_error()
+            .expect("connection refused should carry an OS error code");
+        let os_marker = format!("(os error {os_code})");
+
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
-        let result = rt.block_on(download_bytes("http://127.0.0.1:1/test.zip"));
+        let result = rt.block_on(download_bytes(&format!("http://{}/test.zip", addr)));
         assert!(result.is_err());
         let err = result.unwrap_err();
         // The new code should include the root cause (connection refused)
         // not just the vague "error sending request for url"
         assert!(
-            err.contains("Connection refused")
-                || err.contains("connection refused")
-                || err.contains("actively refused it")
-                || err.contains("10061"),
-            "expected 'connection refused' in error, got: {}",
+            err.contains(&os_marker),
+            "expected '{}' in error, got: {}",
+            os_marker,
             err
         );
+    }
+
+    #[test]
+    fn windows_chrome_install_uses_win64() {
+        assert_eq!(platform_key(), "win64");
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(chrome_binary_in_dir(dir.path()), None);
+        let flat = dir.path().join("chrome.exe");
+        fs::write(&flat, b"").unwrap();
+        assert_eq!(chrome_binary_in_dir(dir.path()), Some(flat));
+        let unpacked = tempfile::tempdir().unwrap();
+        let nested = unpacked.path().join("chrome-win64/chrome.exe");
+        fs::create_dir(nested.parent().unwrap()).unwrap();
+        fs::write(&nested, b"").unwrap();
+        assert_eq!(chrome_binary_in_dir(unpacked.path()), Some(nested));
     }
 }

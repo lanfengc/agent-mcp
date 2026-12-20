@@ -38,6 +38,18 @@ permission prompts or a visible setup guide.
 
 ## Observe, act, verify
 
+For one known window, call `desktop_observe` with `window_id`. The CLI equivalent is
+`agent-desktop snapshot --window-id W --observe auto --compact`. Prefer a qualified
+ref from the returned tree. If the window exposes too little, auto tries local
+OCR and then returns an image to the caller. Use mode `tree` to exclude pixels.
+Treat `blank_suspected: true` as a reason to stop and check the window.
+
+For known steps in that window, call `desktop_act` with `window_id` and `steps`.
+Each step takes `command` and `args`. For example, use `set-value` with `ref_id`
+and `value`, followed by `wait` with `element`, `predicate: "value"` and `value`.
+Read `summary.satisfied_waits` and the step results. On failure inspect
+`error.details.results` before proceeding. Earlier actions can have taken effect.
+
 1. Observe with `agent-desktop snapshot -i --app "<app>"`. In a large window,
    take a skeleton and drill the relevant container with `--root`.
    Omit `-i` when you need static labels to distinguish rows.

@@ -6,6 +6,9 @@
     "packages/@agent-browser/cli-linux-x64-gnu/",
     "packages/@agent-browser/cli-linux-arm64-musl/",
     "packages/@agent-browser/cli-linux-x64-musl/",
+    "cli/src/native/webdriver/appium.rs",
+    "cli/src/native/webdriver/ios.rs",
+    "docs/content/docs/ladybird.mdx",
     "docs/content/docs/ios.mdx"
   ],
   "agent-desktop": [
